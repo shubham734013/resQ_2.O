@@ -1,42 +1,59 @@
 import { connectDatabase, disconnectDatabase } from '../config/database.js';
 import { EmergencyRequestModel } from '../models/EmergencyRequest.js';
+import { EmergencyStatusHistoryModel } from '../models/EmergencyStatusHistory.js';
 import { TripModel } from '../models/Trip.js';
 import { DispatchJobModel } from '../models/DispatchJob.js';
 import { HospitalPatientModel } from '../models/HospitalPatient.js';
+import { HospitalCareRequestModel } from '../models/HospitalCareRequest.js';
+import { HospitalAppointmentModel } from '../models/HospitalAppointment.js';
+import { HospitalCareNotificationModel } from '../models/HospitalCareNotification.js';
+import { HospitalCoordinationNotificationModel } from '../models/HospitalCoordinationNotification.js';
 import { AmbulanceDriverModel } from '../models/AmbulanceDriver.js';
 import { AmbulanceModel } from '../models/Ambulance.js';
 
 async function resetTestingState() {
   await connectDatabase();
-  console.log('🔄 Resetting ResQ 2.0 system state for fresh end-to-end testing...');
+  console.log('🔄 Performing full clean reset of all ResQ requests, trips, and notifications...');
 
-  // 1. Delete all in-progress / unfinalized emergencies
-  const deletedEmergencies = await EmergencyRequestModel.deleteMany({
-    status: { $in: ['RECEIVED', 'REVIEWING', 'PREPARING', 'AMBULANCE_COORDINATION'] },
-  });
-  console.log(`  ✓ Cleared active emergency requests: ${deletedEmergencies.deletedCount}`);
+  // 1. Delete all emergency requests & status history
+  const deletedEmergencies = await EmergencyRequestModel.deleteMany({});
+  const deletedHistory = await EmergencyStatusHistoryModel.deleteMany({});
+  console.log(`  ✓ Cleared all emergency requests: ${deletedEmergencies.deletedCount} (history: ${deletedHistory.deletedCount})`);
 
-  // 2. Delete all active trips
-  const deletedTrips = await TripModel.deleteMany({
-    status: { $in: ['ASSIGNED', 'ACCEPTED', 'TO_PICKUP', 'AT_PICKUP', 'PATIENT_ONBOARD', 'TO_HOSPITAL', 'AT_HOSPITAL'] },
-  });
-  console.log(`  ✓ Cleared active trips: ${deletedTrips.deletedCount}`);
+  // 2. Delete all trips
+  const deletedTrips = await TripModel.deleteMany({});
+  console.log(`  ✓ Cleared all trips: ${deletedTrips.deletedCount}`);
 
-  // 3. Delete active dispatch jobs
-  const deletedJobs = await DispatchJobModel.deleteMany({
-    status: { $in: ['PENDING', 'SEARCHING', 'OFFERED', 'ACCEPTED'] },
-  });
-  console.log(`  ✓ Cleared active dispatch jobs: ${deletedJobs.deletedCount}`);
+  // 3. Delete all dispatch jobs
+  const deletedJobs = await DispatchJobModel.deleteMany({});
+  console.log(`  ✓ Cleared all dispatch jobs: ${deletedJobs.deletedCount}`);
 
-  // 4. Clear active hospital patient intake cases
-  const deletedPatients = await HospitalPatientModel.deleteMany({
-    coordinationStatus: { $in: ['INCOMING', 'HOSPITAL_NOTIFIED', 'AT_HOSPITAL', 'REASSIGNMENT_REQUIRED'] },
-  });
-  console.log(`  ✓ Cleared active hospital patient records: ${deletedPatients.deletedCount}`);
+  // 4. Clear all hospital patient intake cases, care requests, appointments, and notifications
+  const deletedPatients = await HospitalPatientModel.deleteMany({});
+  const deletedCareRequests = await HospitalCareRequestModel.deleteMany({});
+  const deletedAppointments = await HospitalAppointmentModel.deleteMany({});
+  const deletedCareNotifications = await HospitalCareNotificationModel.deleteMany({});
+  const deletedCoordNotifications = await HospitalCoordinationNotificationModel.deleteMany({});
+  console.log(`  ✓ Cleared hospital intake cases: ${deletedPatients.deletedCount}, care requests: ${deletedCareRequests.deletedCount}, appointments: ${deletedAppointments.deletedCount}`);
+  console.log(`  ✓ Cleared notifications (care: ${deletedCareNotifications.deletedCount}, coordination: ${deletedCoordNotifications.deletedCount})`);
 
-  // 5. Restore verified drivers to ONLINE and on-duty with fresh location
-  const updatedDrivers = await AmbulanceDriverModel.updateMany(
-    { accountStatus: 'ACTIVE', licenseVerificationStatus: 'VERIFIED' },
+  // 5. Set unattended/other drivers OFFLINE so they don't intercept demo.driver@resq.local offers,
+  //    and restore primary demo driver (demo.driver@resq.local) to ONLINE and on-duty.
+  const offlineOthers = await AmbulanceDriverModel.updateMany(
+    { email: { $ne: 'demo.driver@resq.local' } },
+    {
+      $set: {
+        availabilityStatus: 'OFFLINE',
+        isOnDuty: false,
+      },
+      $unset: {
+        dispatchReservationId: 1,
+        dispatchReservationExpiresAt: 1,
+      },
+    }
+  );
+  const onlineDemoDriver = await AmbulanceDriverModel.updateOne(
+    { email: 'demo.driver@resq.local' },
     {
       $set: {
         availabilityStatus: 'ONLINE',
@@ -50,7 +67,7 @@ async function resetTestingState() {
       },
     }
   );
-  console.log(`  ✓ Restored verified drivers to ONLINE (on-duty): ${updatedDrivers.modifiedCount}`);
+  console.log(`  ✓ Set primary demo.driver@resq.local ONLINE (on-duty): ${onlineDemoDriver.modifiedCount} (other drivers set OFFLINE: ${offlineOthers.modifiedCount})`);
 
   // 6. Restore verified ambulances to AVAILABLE with fresh location
   const updatedAmbulances = await AmbulanceModel.updateMany(

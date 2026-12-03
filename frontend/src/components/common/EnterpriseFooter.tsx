@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { NavLink } from 'react-router-dom';
-import { Compass, ShieldCheck, Activity, Award, Phone, ExternalLink, CheckCircle2 } from 'lucide-react';
+import { Compass, Phone, ExternalLink } from 'lucide-react';
 import { EnterpriseAboutModal } from './EnterpriseAboutModal';
 
 export interface EnterpriseFooterProps {
@@ -17,17 +17,12 @@ export const EnterpriseFooter = ({ className = '' }: EnterpriseFooterProps) => {
         aria-label="ResQ footer"
         className={`bg-[#050507] text-zinc-400 border-t border-white/[0.08] ${className}`}
       >
-        {/* Top Corporate Status Bar */}
+        {/* Top service information bar */}
         <div className="border-b border-white/[0.06] bg-[#070709]/80 px-4 sm:px-6 lg:px-8 py-3">
           <div className="max-w-7xl mx-auto flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-xs">
             <div className="flex items-center gap-3">
-              <span className="flex items-center gap-1.5 text-emerald-400 font-medium">
-                <span className="w-2 h-2 rounded-full bg-emerald-400 animate-pulse" />
-                <span>ResQ emergency service: 99.99% target uptime</span>
-              </span>
-              <span className="text-slate-600 hidden md:inline">|</span>
-              <span className="text-slate-400 hidden md:inline">
-                Jaipur health and ambulance network
+              <span className="text-zinc-300 font-medium">
+                Emergency care coordination platform
               </span>
             </div>
 
@@ -63,7 +58,7 @@ export const EnterpriseFooter = ({ className = '' }: EnterpriseFooterProps) => {
                 </div>
                 <div>
                   <span className="font-black text-white text-lg tracking-tight flex items-center gap-1">
-                    ResQ Health Technologies™
+                    ResQ
                   </span>
                   <p className="text-[11px] text-teal-400 font-semibold uppercase tracking-wider">
                     Health and emergency help
@@ -75,23 +70,6 @@ export const EnterpriseFooter = ({ className = '' }: EnterpriseFooterProps) => {
                 ResQ helps people, hospitals, and ambulance teams share information, get emergency care ready, and book visits.
               </p>
 
-              {/* Compliance & Trust Seals */}
-              <div className="pt-2 flex flex-wrap items-center gap-2">
-                {[
-                  { label: 'HIPAA ready: health privacy rules', icon: ShieldCheck },
-                  { label: 'HL7 FHIR v4: health data rules', icon: Activity },
-                  { label: 'ISO 27001: data safety rules', icon: Award },
-                  { label: 'NABH aligned: hospital care rules', icon: CheckCircle2 },
-                ].map(({ label, icon: Icon }) => (
-                  <span
-                    key={label}
-                    className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md bg-slate-800/90 border border-slate-700/80 text-[10px] font-semibold text-slate-300"
-                  >
-                    <Icon className="w-3 h-3 text-teal-400" />
-                    <span>{label}</span>
-                  </span>
-                ))}
-              </div>
             </div>
 
             {/* Column 1: Emergency & Dispatch */}

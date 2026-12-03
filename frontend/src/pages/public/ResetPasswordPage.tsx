@@ -72,7 +72,7 @@ export const ResetPasswordPage = () => {
             <Shield className="h-4 w-4 text-white" strokeWidth={2.5} />
           </div>
           <div>
-            <p className="text-sm font-bold tracking-tight text-white">ResQ 2.O</p>
+            <p className="text-sm font-bold tracking-tight text-white">ResQ</p>
             <p className="text-[10px] tracking-widest uppercase" style={{ color: 'var(--text-tertiary)' }}>Account safety</p>
           </div>
         </div>
@@ -260,7 +260,7 @@ export const ResetPasswordPage = () => {
         </div>
 
         <p className="mt-8 text-center text-[11px]" style={{ color: 'var(--text-muted)' }}>
-          ResQ 2.O · Your account is protected
+          ResQ · Your account is protected
         </p>
       </div>
     </main>

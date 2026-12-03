@@ -1,5 +1,5 @@
 /**
- * End-to-End Simulation Script for ResQ 2.0
+ * End-to-End Simulation Script for ResQ
  * 
  * Tests the complete lifecycle:
  * 1. Citizen login & SOS emergency request creation
@@ -46,7 +46,7 @@ const login = async (email: string, password = 'Password@123') => {
 };
 
 const runSimulation = async () => {
-  console.log('🚀 Starting ResQ 2.0 End-to-End Workflow Verification Simulation\n');
+  console.log('🚀 Starting ResQ End-to-End Workflow Verification Simulation\n');
 
   // STEP 0: Reset driver & active test trips to clean baseline
   await connectDatabase();

@@ -4,6 +4,14 @@
  */
 
 export const getApiBaseUrl = (): string => {
+  if (typeof window !== 'undefined') {
+    const host = window.location.hostname;
+    if (host && host !== 'localhost' && host !== '127.0.0.1') {
+      // Behind a tunnel or reverse proxy (e.g., Cloudflare Tunnel), route through same-origin Vite proxy.
+      return '/api/v1';
+    }
+  }
+
   const value = (
     (import.meta.env.VITE_API_URL as string | undefined) ||
     (import.meta.env.VITE_API_BASE_URL as string | undefined)

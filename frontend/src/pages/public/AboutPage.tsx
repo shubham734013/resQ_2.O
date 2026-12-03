@@ -56,7 +56,7 @@ export const AboutPage = () => {
             transition={{ duration: 0.7, delay: 0.2 }}
             className="text-lg sm:text-xl text-zinc-400 font-light leading-relaxed max-w-3xl mx-auto mb-12"
           >
-            ResQ 2.O helps people, ambulance teams, and hospitals work together when someone needs urgent medical care.
+            ResQ helps people, ambulance teams, and hospitals work together when someone needs urgent medical care.
           </motion.p>
 
           <motion.div
@@ -262,64 +262,64 @@ export const AboutPage = () => {
         </div>
       </section>
 
-      {/* ─── 4. KEY METRICS & IMPACT SECTION ──────────────────────────────── */}
+      {/* ─── 4. RESQ IN PRACTICE ─────────────────────────────────────────── */}
       <section className="py-24 lg:py-32 relative">
         <div className="max-w-7xl mx-auto px-6 lg:px-12">
           
           <div className="text-center max-w-2xl mx-auto mb-16">
-            <p className="overline text-rose-400 mb-2">ResQ numbers</p>
+            <p className="overline text-rose-400 mb-2">ResQ in practice</p>
             <h2 className="text-3xl sm:text-4xl font-light tracking-tight text-white">
-              How ResQ is used
+              How ResQ supports care
             </h2>
           </div>
 
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-8">
             
             <div className="spotlight-card p-10 text-center">
-              <span className="font-mono text-4xl lg:text-5xl font-light text-white block mb-2 tracking-tight">
-                Under 2.4 minutes
+              <span className="text-2xl font-light text-white block mb-3 tracking-tight">
+                Emergency coordination
               </span>
               <p className="text-xs font-mono uppercase tracking-wider text-rose-400 mb-2">
-                Average time to send help
+                Request help
               </p>
               <p className="text-xs text-zinc-400 font-light leading-relaxed">
-                62% faster than regular emergency phone calls.
+                Share your location and relevant details with response teams when you ask for help.
               </p>
             </div>
 
             <div className="spotlight-card p-10 text-center">
-              <span className="font-mono text-4xl lg:text-5xl font-light text-white block mb-2 tracking-tight">
-                99.99%
+              <span className="text-2xl font-light text-white block mb-3 tracking-tight">
+                Live trip updates
               </span>
               <p className="text-xs font-mono uppercase tracking-wider text-emerald-400 mb-2">
-                Time ResQ is working
+                Ambulance tracking
               </p>
               <p className="text-xs text-zinc-400 font-light leading-relaxed">
-                ResQ aims to work 99.99% of the time in Jaipur.
+                Follow an ambulance trip and view arrival estimates when tracking is available.
               </p>
             </div>
 
             <div className="spotlight-card p-10 text-center">
-              <span className="font-mono text-4xl lg:text-5xl font-light text-white block mb-2 tracking-tight">
-                140+
+              <span className="text-2xl font-light text-white block mb-3 tracking-tight">
+                Hospital coordination
               </span>
               <p className="text-xs font-mono uppercase tracking-wider text-amber-400 mb-2">
-                Hospitals for serious injury and intensive care
+                Care team preparation
               </p>
               <p className="text-xs text-zinc-400 font-light leading-relaxed">
-                Hospitals share live updates about open beds.
+                Share pre-arrival information so hospitals can prepare for incoming patients.
               </p>
             </div>
 
             <div className="spotlight-card p-10 text-center">
-              <span className="font-mono text-4xl lg:text-5xl font-light text-white block mb-2 tracking-tight">
-                12,800+
+              <span className="text-2xl font-light text-white block mb-3 tracking-tight">
+                Connected workflows
               </span>
               <p className="text-xs font-mono uppercase tracking-wider text-blue-400 mb-2">
-                Emergency calls helped
+                Across care teams
               </p>
               <p className="text-xs text-zinc-400 font-light leading-relaxed">
-                Emergency calls where teams shared updates.
+                Bring users, ambulance teams, providers, and hospitals into a coordinated workflow.
               </p>
             </div>
 

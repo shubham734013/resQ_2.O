@@ -1,7 +1,7 @@
 import type { Server as HttpServer } from 'node:http';
 import { Server, type Socket } from 'socket.io';
 import { Types } from 'mongoose';
-import { getAllowedOrigins } from '../middlewares/security.js';
+import { isOriginAllowed } from '../middlewares/security.js';
 import type { AuthenticatedIdentity } from '../types/auth.js';
 import { EmergencyRequestModel } from '../models/EmergencyRequest.js';
 import { TripModel } from '../models/Trip.js';
@@ -53,7 +53,19 @@ const authorized = async (identity: AuthenticatedIdentity, request: RoomRequest)
 
 export const initializeTrackingSockets = (httpServer: HttpServer): (() => Promise<void>) => {
   if (io) throw new Error('Tracking Socket.IO has already been initialized.');
-  io = new Server(httpServer, { cors: { origin: getAllowedOrigins(), credentials: true, methods: ['GET', 'POST'] }, transports: ['polling', 'websocket'], connectTimeout: 10000, maxHttpBufferSize: 16000 });
+  io = new Server(httpServer, {
+    cors: {
+      origin: (origin, callback) => {
+        if (!origin || isOriginAllowed(origin)) callback(null, true);
+        else callback(new Error('CORS origin is not allowed'));
+      },
+      credentials: true,
+      methods: ['GET', 'POST'],
+    },
+    transports: ['polling', 'websocket'],
+    connectTimeout: 10000,
+    maxHttpBufferSize: 16000,
+  });
   io.use(async (socket, next) => {
     try {
       const token = tokenFromSocket(socket);

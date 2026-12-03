@@ -8,6 +8,8 @@ export const getAllowedOrigins = (): string[] => {
     const devDefaults = [
       'http://localhost:5173',
       'http://127.0.0.1:5173',
+      'http://localhost:5174',
+      'http://127.0.0.1:5174',
       'http://localhost:4173',
       'http://127.0.0.1:4173',
     ];
@@ -18,14 +20,30 @@ export const getAllowedOrigins = (): string[] => {
   return list;
 };
 
+export const isOriginAllowed = (origin: string): boolean => {
+  if (getAllowedOrigins().includes(origin)) {
+    return true;
+  }
+  if (process.env.NODE_ENV !== 'production') {
+    try {
+      const parsed = new URL(origin);
+      if (parsed.protocol === 'https:' && parsed.hostname.endsWith('.trycloudflare.com')) {
+        return true;
+      }
+    } catch {
+      return false;
+    }
+  }
+  return false;
+};
+
 export const originGuard = (req: Request, _res: Response, next: NextFunction): void => {
   const origin = req.headers.origin;
   if (!origin) {
     next();
     return;
   }
-  const allowed = getAllowedOrigins();
-  if (allowed.includes(origin)) {
+  if (isOriginAllowed(origin)) {
     next();
     return;
   }
@@ -42,8 +60,7 @@ export const mutationOriginGuard = (req: Request, _res: Response, next: NextFunc
     next();
     return;
   }
-  const allowed = getAllowedOrigins();
-  if (!allowed.includes(origin)) {
+  if (!isOriginAllowed(origin)) {
     next(new AppError('CSRF_ORIGIN_BLOCKED', 'Request origin is not allowed for this operation', 403));
     return;
   }

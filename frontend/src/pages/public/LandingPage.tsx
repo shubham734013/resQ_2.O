@@ -100,12 +100,10 @@ export const LandingPage = () => {
 
   // Simulated live telemetry stream counter
   const [activeUnits, setActiveUnits] = useState(148);
-  const [systemPing, setSystemPing] = useState(14);
   const [events] = useState<TelemetryEvent[]>(INITIAL_EVENTS);
 
   useEffect(() => {
     const interval = setInterval(() => {
-      setSystemPing(12 + Math.floor(Math.random() * 5));
       if (Math.random() > 0.6) {
         setActiveUnits(146 + Math.floor(Math.random() * 6));
       }
@@ -128,7 +126,7 @@ export const LandingPage = () => {
             <div className="flex flex-col">
               <div className="flex items-center gap-2">
                 <span className="text-lg font-bold tracking-tight text-white group-hover:text-rose-100 transition-colors">
-                  resQ 2.O
+                  ResQ
                 </span>
                 <span className="text-[10px] font-mono uppercase px-2 py-0.5 rounded-full bg-rose-500/10 text-rose-400 border border-rose-500/20">
                   Emergency help
@@ -264,8 +262,8 @@ export const LandingPage = () => {
             </div>
           </div>
 
-          {/* 4 Telemetry Metrics Cards */}
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-6 mb-12">
+          {/* 3 Telemetry Metrics Cards */}
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-6 mb-12">
             
             <div className="spotlight-card p-8">
               <div className="flex items-center justify-between text-zinc-400 mb-4">
@@ -273,7 +271,7 @@ export const LandingPage = () => {
                 <Clock className="h-4 w-4 text-amber-400" />
               </div>
               <div className="text-3xl sm:text-4xl font-light text-white tracking-tight font-mono mb-2">
-                3 minutes 42 seconds
+                12 minutes
               </div>
               <div className="flex items-center gap-2 text-xs text-emerald-400">
                 <span>18 seconds faster than the local average</span>
@@ -304,19 +302,6 @@ export const LandingPage = () => {
               </div>
               <div className="flex items-center gap-2 text-xs text-zinc-400">
                 <span>24 checked injury care hospitals</span>
-              </div>
-            </div>
-
-            <div className="spotlight-card p-8">
-              <div className="flex items-center justify-between text-zinc-400 mb-4">
-                <span className="text-xs uppercase font-mono tracking-wider">Update speed</span>
-                <Wifi className="h-4 w-4 text-emerald-400" />
-              </div>
-              <div className="text-3xl sm:text-4xl font-light text-white tracking-tight font-mono mb-2">
-                {systemPing} milliseconds
-              </div>
-              <div className="flex items-center gap-2 text-xs text-emerald-400">
-                <span>Live updates are working</span>
               </div>
             </div>
 
@@ -595,12 +580,12 @@ export const LandingPage = () => {
             <div className="pointer-events-none absolute inset-0 -top-24 bg-rose-500/10 rounded-full blur-[100px]" />
 
             <div className="relative z-10">
-              <span className="overline text-rose-400 mb-4 inline-block">Join ResQ 2.O</span>
+              <span className="overline text-rose-400 mb-4 inline-block">Join ResQ</span>
               <h2 className="text-3xl sm:text-5xl font-light tracking-tight text-white mb-6">
                 Ready to help your community?
               </h2>
               <p className="text-base sm:text-lg text-zinc-300 font-light max-w-2xl mx-auto mb-10 leading-relaxed">
-                Join hospitals, ambulance teams, and people across Rajasthan who use ResQ.
+                Join hospitals, ambulance teams, and people across India who use ResQ.
               </p>
 
               <div className="flex flex-col sm:flex-row items-center justify-center gap-4">
@@ -650,7 +635,7 @@ export const LandingPage = () => {
             <div className="h-7 w-7 rounded-lg bg-rose-600/20 flex items-center justify-center text-rose-400 border border-rose-500/30">
               <ShieldAlert className="h-3.5 w-3.5" />
             </div>
-            <span className="text-zinc-300 font-sans font-bold">resQ 2.O</span>
+            <span className="text-zinc-300 font-sans font-bold">ResQ</span>
           </div>
 
           <div className="flex items-center gap-6 text-zinc-400">

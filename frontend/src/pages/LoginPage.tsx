@@ -156,7 +156,7 @@ export const LoginPage = ({ admin = false }: { admin?: boolean }) => {
             </div>
             <div>
               <p className="text-base font-bold tracking-tight text-white group-hover:text-rose-100 transition-colors">
-                resQ 2.O
+                ResQ
               </p>
             </div>
           </Link>

@@ -130,16 +130,13 @@ export const HomePage = () => {
         >
           {/* Top Panel: Quick Navigation & Search */}
           <div className="p-4 border-b border-slate-100 space-y-2.5 bg-white shrink-0">
-            {/* ResQ service status */}
+            {/* Care directory context */}
             <div className="px-3 py-1.5 rounded-xl bg-slate-900 text-white flex items-center justify-between text-[11px] shadow-xs">
-              <div className="flex items-center gap-1.5 font-bold text-teal-400">
-                <span className="w-2 h-2 rounded-full bg-emerald-400 animate-pulse" />
-                <span>ResQ is working</span>
+              <div className="font-bold text-teal-400">
+                Find care
               </div>
-              <div className="flex items-center gap-2 text-slate-300 text-[10px] font-medium">
-                <span>Average time to send help: 4.2 minutes</span>
-                <span className="text-slate-600">•</span>
-                <span>ResQ aims to work 99.99% of the time</span>
+              <div className="text-slate-300 text-[10px] font-medium text-right">
+                Browse hospitals and care centers
               </div>
             </div>
 

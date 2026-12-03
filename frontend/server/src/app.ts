@@ -17,7 +17,7 @@ import { userRouter } from './routes/userRoutes.js';
 import { hospitalCareRequestRouter } from './routes/hospitalCareRequestRoutes.js';
 import { appointmentRouter, hospitalAppointmentManagementRouter } from './routes/hospitalAppointmentRoutes.js';
 import { errorHandler } from './middlewares/errorHandler.js';
-import { getAllowedOrigins, mutationOriginGuard, originGuard, securityHeaders } from './middlewares/security.js';
+import { isOriginAllowed, mutationOriginGuard, originGuard, securityHeaders } from './middlewares/security.js';
 
 export const app=express();
 
@@ -31,8 +31,7 @@ app.use(securityHeaders);
 app.use(cors({
   origin: (origin, callback) => {
     if (!origin) { callback(null, true); return; }
-    const allowed = getAllowedOrigins();
-    if (allowed.includes(origin)) { callback(null, true); return; }
+    if (isOriginAllowed(origin)) { callback(null, true); return; }
     callback(new Error('CORS origin is not allowed'));
   },
   credentials: true,

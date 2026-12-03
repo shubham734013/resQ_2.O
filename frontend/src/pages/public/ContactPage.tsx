@@ -1,9 +1,7 @@
 import { useState } from 'react';
 import type { FormEvent } from 'react';
 import { motion } from 'framer-motion';
-import { Link } from 'react-router-dom';
 import {
-  AlertTriangle,
   Phone,
   Mail,
   MapPin,
@@ -13,7 +11,6 @@ import {
   Send,
   ShieldCheck,
 } from 'lucide-react';
-import { ROUTES } from '../../routes/routePaths';
 
 type InquiryType =
   | 'General Inquiry'
@@ -65,33 +62,7 @@ export const ContactPage = () => {
   return (
     <div className="bg-[#070709] text-white font-sans selection:bg-rose-500/20 selection:text-rose-200 overflow-hidden">
       
-      {/* ─── 1. URGENT EMERGENCY NOTICE BANNER ────────────────────────────── */}
-      <div className="bg-rose-950/40 border-b border-rose-500/20 px-6 py-3.5 backdrop-blur-md">
-        <div className="max-w-7xl mx-auto flex flex-col sm:flex-row items-center justify-between gap-3 text-xs">
-          <div className="flex items-center gap-3 text-center sm:text-left">
-            <span className="relative flex h-2.5 w-2.5 shrink-0">
-              <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-rose-400 opacity-75" />
-              <span className="relative inline-flex rounded-full h-2.5 w-2.5 bg-rose-500" />
-            </span>
-            <p className="text-zinc-200 font-light">
-              <span className="font-bold text-rose-300 uppercase tracking-wide">
-                Emergency:
-              </span>{' '}
-              If someone may die or is badly hurt, do not use this form. Ask for help in ResQ or call 112 now.
-            </p>
-          </div>
-
-          <Link
-            to={ROUTES.USER.EMERGENCY}
-            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-rose-600 hover:bg-rose-500 text-white font-bold text-[11px] shadow-sm transition-all shrink-0 cursor-pointer"
-          >
-            <AlertTriangle className="h-3.5 w-3.5" />
-            <span>Ask for emergency help</span>
-          </Link>
-        </div>
-      </div>
-
-      {/* ─── 2. HERO HEADER ──────────────────────────────────────────────── */}
+      {/* ─── 1. HERO HEADER ──────────────────────────────────────────────── */}
       <section className="relative pt-20 pb-16 md:pt-28 md:pb-24 overflow-hidden mesh-bg grid-texture">
         {/* Soft Ambient Crimson and Amber Glows */}
         <div className="pointer-events-none absolute -top-40 left-1/2 -translate-x-1/2 w-[800px] h-[550px] bg-rose-600/10 rounded-full blur-[140px]" />
@@ -116,7 +87,7 @@ export const ContactPage = () => {
         </div>
       </section>
 
-      {/* ─── 3. DUAL-COLUMN LAYOUT: OPERATIONS HUB VS INQUIRY FORM ───────── */}
+      {/* ─── 2. DUAL-COLUMN LAYOUT: OPERATIONS HUB VS INQUIRY FORM ───────── */}
       <section className="pb-28 lg:pb-36 relative">
         <div className="max-w-7xl mx-auto px-6 lg:px-12">
           

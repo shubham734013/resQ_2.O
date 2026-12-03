@@ -1,8 +1,7 @@
-import { useState, useRef, useEffect } from 'react';
+import { useState, useRef } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { Link } from 'react-router-dom';
 import {
-  Search,
   HelpCircle,
   ShieldAlert,
   Ambulance,
@@ -12,6 +11,7 @@ import {
   ShieldCheck,
   ChevronDown,
   ArrowRight,
+  Phone,
   Bug,
   MessageSquare,
 } from 'lucide-react';
@@ -135,34 +135,20 @@ const CATEGORIES = [
 ];
 
 export const HelpPage = () => {
-  const searchInputRef = useRef<HTMLInputElement>(null);
-  const [searchQuery, setSearchQuery] = useState('');
+  const faqSectionRef = useRef<HTMLElement>(null);
+  const topicsSectionRef = useRef<HTMLElement>(null);
   const [activeCategory, setActiveCategory] = useState<string>('All');
   const [expandedFaqId, setExpandedFaqId] = useState<string | null>('faq-1');
 
-  // Keyboard shortcut: Cmd+K / Ctrl+K to focus search input
-  useEffect(() => {
-    const handleKeyDown = (e: KeyboardEvent) => {
-      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') {
-        e.preventDefault();
-        searchInputRef.current?.focus();
-      }
-    };
-    window.addEventListener('keydown', handleKeyDown);
-    return () => window.removeEventListener('keydown', handleKeyDown);
-  }, []);
+  const showCategoryHelp = (category: string) => {
+    setActiveCategory(category);
+    setExpandedFaqId(FAQ_DATA.find((item) => category === 'All' || item.category === category)?.id ?? null);
+    faqSectionRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  };
 
-  // Filter FAQs based on search and active category
-  const filteredFaqs = FAQ_DATA.filter((item) => {
-    const matchesCategory =
-      activeCategory === 'All' || item.category === activeCategory;
-    const matchesSearch =
-      searchQuery.trim() === '' ||
-      item.question.toLowerCase().includes(searchQuery.toLowerCase()) ||
-      item.answer.toLowerCase().includes(searchQuery.toLowerCase()) ||
-      item.category.toLowerCase().includes(searchQuery.toLowerCase());
-    return matchesCategory && matchesSearch;
-  });
+  const filteredFaqs = FAQ_DATA.filter(
+    (item) => activeCategory === 'All' || item.category === activeCategory
+  );
 
   return (
     <div className="bg-[#070709] text-white font-sans selection:bg-rose-500/20 selection:text-rose-200 overflow-hidden">
@@ -206,47 +192,29 @@ export const HelpPage = () => {
             Find answers about asking for help, ambulance trips, hospitals, and your account.
           </motion.p>
 
-          {/* Centered Command Search Bar with Cmd+K Shortcut */}
+          {/* Help actions */}
           <motion.div
             initial={{ opacity: 0, y: 20 }}
             animate={{ opacity: 1, y: 0 }}
             transition={{ duration: 0.7, delay: 0.3 }}
-            className="relative max-w-2xl mx-auto"
+            className="max-w-2xl mx-auto"
           >
-            <div className="relative flex items-center">
-              <Search className="absolute left-4 h-5 w-5 text-zinc-500 pointer-events-none" />
-              <input
-                ref={searchInputRef}
-                type="text"
-                value={searchQuery}
-                onChange={(e) => setSearchQuery(e.target.value)}
-                placeholder="Search for help..."
-                aria-label="Search help"
-                className="w-full h-14 pl-12 pr-28 rounded-2xl bg-white/[0.04] backdrop-blur-2xl border border-white/10 focus:border-rose-500 focus:ring-4 focus:ring-rose-500/10 text-white text-sm outline-none transition-all placeholder:text-zinc-500 shadow-2xl shadow-black/80"
-              />
-              <div className="absolute right-3.5 flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-white/[0.06] border border-white/10 text-[11px] font-mono text-zinc-400 pointer-events-none">
-                <span>⌘</span>
-                <span>K</span>
-              </div>
-            </div>
-
-            {/* Quick Filter Tag Chips */}
-            <div className="flex flex-wrap items-center justify-center gap-2 mt-4 text-xs font-mono">
-              <span className="text-zinc-500 mr-1">Topics:</span>
-              {['All', 'Citizen SOS Setup', 'Responder Integration', 'Hospital Command'].map((cat) => (
-                <button
-                  key={cat}
-                  type="button"
-                  onClick={() => setActiveCategory(cat)}
-                  className={`px-3 py-1 rounded-full transition-all cursor-pointer ${
-                    activeCategory === cat
-                      ? 'bg-rose-600 text-white shadow-xs shadow-rose-600/30'
-                      : 'bg-white/[0.03] text-zinc-400 hover:text-white border border-white/[0.06]'
-                  }`}
-                >
-                  {cat === 'All' ? 'All' : CATEGORIES.find((item) => item.id === cat)?.title ?? cat}
-                </button>
-              ))}
+            <div className="flex flex-col sm:flex-row items-center justify-center gap-3">
+              <button
+                type="button"
+                onClick={() => topicsSectionRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' })}
+                className="inline-flex items-center justify-center gap-2 px-6 py-3.5 rounded-xl text-sm font-semibold text-white bg-rose-600 hover:bg-rose-500 shadow-lg shadow-rose-600/20 transition-colors cursor-pointer"
+              >
+                <span>Browse help topics</span>
+                <ArrowRight className="h-4 w-4" />
+              </button>
+              <a
+                href="tel:112"
+                className="inline-flex items-center justify-center gap-2 px-6 py-3.5 rounded-xl text-sm font-semibold text-rose-200 bg-white/[0.04] hover:bg-white/[0.08] border border-white/10 transition-colors"
+              >
+                <Phone className="h-4 w-4" />
+                <span>Call 112 now</span>
+              </a>
             </div>
           </motion.div>
 
@@ -254,7 +222,10 @@ export const HelpPage = () => {
       </section>
 
       {/* ─── 2. TOPIC CATEGORIES (Wide 3-Column Bento Grid) ───────────────── */}
-      <section className="py-20 lg:py-28 relative border-t border-white/[0.06]">
+      <section
+        ref={topicsSectionRef}
+        className="py-20 lg:py-28 relative border-t border-white/[0.06]"
+      >
         <div className="max-w-7xl mx-auto px-6 lg:px-12">
           
           <div className="text-center max-w-2xl mx-auto mb-16">
@@ -273,7 +244,8 @@ export const HelpPage = () => {
                 <button
                   key={cat.id}
                   type="button"
-                  onClick={() => setActiveCategory(isSelected ? 'All' : cat.id)}
+                  onClick={() => showCategoryHelp(cat.id)}
+                  aria-pressed={isSelected}
                   className={`spotlight-card p-8 lg:p-10 text-left transition-all cursor-pointer flex flex-col justify-between group ${
                     isSelected ? 'border-rose-500/50 bg-rose-500/[0.04]' : ''
                   }`}
@@ -305,7 +277,10 @@ export const HelpPage = () => {
       </section>
 
       {/* ─── 3. FAQ ACCORDION SYSTEM ─────────────────────────────────────── */}
-      <section className="py-20 lg:py-28 bg-[#090a0d] border-t border-b border-white/[0.06]">
+      <section
+        ref={faqSectionRef}
+        className="py-20 lg:py-28 bg-[#090a0d] border-t border-b border-white/[0.06]"
+      >
         <div className="max-w-4xl mx-auto px-6 lg:px-12">
           
           <div className="text-center mb-16">
@@ -373,16 +348,13 @@ export const HelpPage = () => {
               })
             ) : (
               <div className="p-12 text-center rounded-2xl bg-white/[0.02] border border-white/[0.08]">
-                <p className="text-sm text-zinc-400">No answers found. Try another word.</p>
+                <p className="text-sm text-zinc-400">No answers found for this topic.</p>
                 <button
                   type="button"
-                  onClick={() => {
-                    setSearchQuery('');
-                    setActiveCategory('All');
-                  }}
+                  onClick={() => showCategoryHelp('All')}
                   className="mt-3 text-xs font-mono text-rose-400 underline cursor-pointer"
                 >
-                  Clear search
+                  Show all questions
                 </button>
               </div>
             )}
