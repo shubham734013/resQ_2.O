@@ -33,11 +33,18 @@ export interface HospitalEmergency {
   id: string;
   requestCode: string;
   situationType: string;
+  category?: string;
   reportedAt: Date | string;
   location?: string;
+  landmark?: string;
   latitude?: number;
   longitude?: number;
   status: HospitalEmergencyStatus;
+  isForSomeoneElse?: boolean;
+  patientIdentityUnknown?: boolean;
+  quickSos?: boolean;
+  symptomsSummary?: string;
+  accessibilityNeeds?: string;
   ambulanceId?: string;
   ambulanceProviderId?: string;
   driverId?: string;

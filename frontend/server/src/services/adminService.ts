@@ -256,3 +256,27 @@ export const updateDriverStatus=async(id:string,status:Extract<AccountStatus,'AC
   await recordAuditLog({actorId,actorRole:'ADMIN',action:'UPDATE_DRIVER_STATUS',entityType:'AMBULANCE_DRIVER',entityId:id,previousState:{accountStatus:d.accountStatus},newState:{accountStatus:status}});
   return getDriver(id);
 };
+
+export const listAdminAppointments = async (o: { page: number; limit: number; status?: string; search?: string }) => {
+  const filter: Record<string, unknown> = {};
+  if (o.status) filter.status = o.status;
+  if (o.search) {
+    const rx = new RegExp(escapeRegex(o.search), 'i');
+    filter.$or = [{ appointmentCode: rx }, { serviceDepartment: rx }];
+  }
+  const [items, total] = await Promise.all([
+    HospitalAppointmentModel.find(filter)
+      .populate('hospitalId', 'name phone city')
+      .populate('userId', 'name email phone')
+      .sort({ createdAt: -1 })
+      .skip((o.page - 1) * o.limit)
+      .limit(o.limit)
+      .lean()
+      .exec(),
+    HospitalAppointmentModel.countDocuments(filter).exec(),
+  ]);
+  return {
+    items: items.map((x) => ({ ...x, id: String(x._id) })),
+    pagination: { page: o.page, limit: o.limit, total, totalPages: total === 0 ? 0 : Math.ceil(total / o.limit) },
+  };
+};

@@ -127,10 +127,17 @@ export const updateResources = async (hospitalId: string, input: ResourcesInput)
 
 const emergencyOut = (x: Record<string, unknown>): HospitalEmergency => ({
   id: String(x._id), requestCode: String(x.requestCode), situationType: String(x.situationType),
+  category: typeof x.category === 'string' ? x.category : undefined,
   reportedAt: x.reportedAt as Date, location: typeof x.location === 'string' ? x.location : undefined,
+  landmark: typeof x.landmark === 'string' ? x.landmark : undefined,
   latitude: typeof x.latitude === 'number' ? x.latitude : undefined,
   longitude: typeof x.longitude === 'number' ? x.longitude : undefined,
   status: x.status as HospitalEmergencyStatus,
+  isForSomeoneElse: x.isForSomeoneElse === true,
+  patientIdentityUnknown: x.patientIdentityUnknown === true,
+  quickSos: x.quickSos === true,
+  symptomsSummary: typeof x.symptomsSummary === 'string' ? x.symptomsSummary : undefined,
+  accessibilityNeeds: typeof x.accessibilityNeeds === 'string' ? x.accessibilityNeeds : undefined,
   ambulanceId: x.ambulanceId ? String(x.ambulanceId) : undefined,
   ambulanceProviderId: x.ambulanceProviderId ? String(x.ambulanceProviderId) : undefined,
   driverId: x.driverId ? String(x.driverId) : undefined,

@@ -12,7 +12,7 @@ import { AmbulanceDriverModel } from '../models/AmbulanceDriver.js';
 import { broadcastEvent } from './realtimeService.js';
 import { recordHospitalCoordinationEvent } from './hospitalCoordinationService.js';
 import { AppError } from '../utils/AppError.js';
-import { calculateGoogleRoutes } from './mapsService.js';
+import { calculateTomTomRoutes } from './mapsService.js';
 import { env } from '../config/env.js';
 import type { z } from 'zod';
 import type { createEmergencyRequestSchema, emergencyDiscoveryQuerySchema } from '../schemas/emergency.js';
@@ -21,6 +21,13 @@ import type { EmergencyRequestDocument, HospitalEmergencyStatus } from '../model
 type CreateEmergencyInput = z.infer<typeof createEmergencyRequestSchema>;
 type EmergencyDiscoveryQuery = z.infer<typeof emergencyDiscoveryQuerySchema>;
 export type EmergencyRecord = EmergencyRequestDocument & { _id: Types.ObjectId | string };
+
+const samePatientDetails = (existing: EmergencyRecord, input: CreateEmergencyInput) =>
+  Boolean(existing.isForSomeoneElse) === input.isForSomeoneElse &&
+  (!input.isForSomeoneElse ||
+    (existing.patientName === input.patientName &&
+      existing.patientPhone === input.patientPhone &&
+      existing.patientAge === input.patientAge));
 
 export const USER_CANCELLABLE_STATUSES: HospitalEmergencyStatus[] = ['RECEIVED', 'REVIEWING', 'PREPARING', 'AMBULANCE_COORDINATION'];
 export const EMERGENCY_ACTIVE_TRIP_STATUSES = ['ASSIGNED', 'ACCEPTED', 'TO_PICKUP', 'AT_PICKUP', 'PATIENT_ONBOARD', 'TO_HOSPITAL', 'AT_HOSPITAL'] as const;
@@ -31,8 +38,14 @@ const assertId = (value: string, name: string) => {
   return new Types.ObjectId(value);
 };
 
-const dispatchSummary = async (requestId: Types.ObjectId | string) => {
-  const job = await DispatchJobModel.findOne({ emergencyRequestId: requestId }).select('status attempts deadlineAt exhaustedAt escalatedAt escalationReason currentDriverId').lean().exec();
+const formatDispatchJobSummary = (job: {
+  status: string;
+  attempts: unknown[];
+  deadlineAt?: Date;
+  exhaustedAt?: Date;
+  escalatedAt?: Date;
+  escalationReason?: string;
+} | null | undefined) => {
   if (!job) return null;
   return {
     status: job.status,
@@ -42,9 +55,17 @@ const dispatchSummary = async (requestId: Types.ObjectId | string) => {
     escalatedAt: job.escalatedAt,
     escalationReason: job.escalationReason,
     ...(job.status === 'EXHAUSTED' || job.status === 'ESCALATED'
-      ? { message: 'No eligible driver is currently available. Call 112 if this is urgent.' , emergencyCallNumber: '112' }
+      ? { message: 'No eligible driver is currently available. Call 112 if this is urgent.', emergencyCallNumber: '112' }
       : {}),
   };
+};
+
+const dispatchSummary = async (requestId: Types.ObjectId | string) => {
+  const job = await DispatchJobModel.findOne({ emergencyRequestId: requestId })
+    .select('status attempts deadlineAt exhaustedAt escalatedAt escalationReason currentDriverId')
+    .lean()
+    .exec();
+  return formatDispatchJobSummary(job);
 };
 const output = (request: EmergencyRecord) => ({
   id: String(request._id),
@@ -56,6 +77,7 @@ const output = (request: EmergencyRecord) => ({
   location: request.location,
   latitude: request.latitude,
   longitude: request.longitude,
+  isForSomeoneElse: request.isForSomeoneElse ?? false,
   status: request.status,
   statusHistory: request.statusHistory.map((entry) => ({
     status: entry.status,
@@ -81,6 +103,22 @@ const output = (request: EmergencyRecord) => ({
   createdAt: request.createdAt,
   updatedAt: request.updatedAt,
 });
+
+const getCancelableEmergencyIds = async (
+  requests: Array<{ _id: Types.ObjectId | string; status: HospitalEmergencyStatus }>,
+): Promise<Set<string>> => {
+  const eligible = requests.filter((request) => USER_CANCELLABLE_STATUSES.includes(request.status));
+  if (!eligible.length) return new Set();
+
+  const trips = await TripModel.find({
+    emergencyRequestId: { $in: eligible.map((request) => request._id) },
+    status: { $in: EMERGENCY_MATERIAL_TRANSPORT_STATUSES },
+  }).select('emergencyRequestId').lean().exec();
+  const transportStartedIds = new Set(trips.map((trip) => String(trip.emergencyRequestId)));
+  return new Set(eligible
+    .filter((request) => !transportStartedIds.has(String(request._id)))
+    .map((request) => String(request._id)));
+};
 
 type EmergencyHospitalCandidate = {
   _id: Types.ObjectId;
@@ -184,7 +222,10 @@ const haversineMeters = (a: { latitude: number; longitude: number }, b: { latitu
 };
 const safeRoute = async (origin: { latitude: number; longitude: number }, destination: { latitude: number; longitude: number }) => {
   try {
-    const result = await calculateGoogleRoutes({ origin, destination, travelMode: 'DRIVE', routingPreference: 'TRAFFIC_AWARE' });
+    const result = await calculateTomTomRoutes(
+      { origin, destination, travelMode: 'DRIVE', routingPreference: 'TRAFFIC_AWARE' },
+      { maxAlternatives: 0, includeInstructions: false },
+    );
     const route = result.routes[0];
     if (!route || !Number.isFinite(route.distanceMeters) || !Number.isFinite(route.durationSeconds) || route.durationSeconds <= 0) return null;
     return { distanceMeters: route.distanceMeters, etaMinutes: Math.max(1, Math.round(route.durationSeconds / 60)) };
@@ -253,33 +294,37 @@ export const discoverEmergencyHospitals = async (userId: string, query: Emergenc
     }
   }
   const ranked = rankEmergencyHospitalCandidates([...byId.values()], query.limit, demoHospitalId);
-  const items = await Promise.all(ranked.map(async ({ hospital, straightLineDistanceMeters }) => {
-    const destination = hospitalCoordinate(hospital);
-    const route = destination && query.includeRoutes ? await safeRoute(origin, destination) : null;
-    return {
-      id: String(hospital._id),
-      name: hospital.name,
-      type: hospital.hospitalType,
-      services: hospital.services ?? [],
-      capabilities: hospital.capabilities ?? [],
-      address: hospital.address ?? '',
-      city: hospital.city ?? '',
-      state: hospital.state ?? '',
-      country: hospital.country ?? '',
-      phone: hospital.phone ?? '',
-      latitude: destination?.latitude,
-      longitude: destination?.longitude,
-      distanceMeters: route?.distanceMeters ?? Math.round(straightLineDistanceMeters),
-      straightLineDistanceMeters: Math.round(straightLineDistanceMeters),
-      distanceType: route ? 'DRIVING' as const : 'STRAIGHT_LINE' as const,
-      etaMinutes: route?.etaMinutes ?? null,
-      estimatedTime: route ? route.etaMinutes + ' min' : null,
-      isTestHospital: Boolean(demoHospitalId && String(hospital._id) === demoHospitalId),
-      emergencyAvailability: hospital.emergencyAvailability,
-      verified: hospital.verificationStatus === 'VERIFIED',
-      lastUpdated: hospital.updatedAt.toISOString(),
-    };
-  }));
+  const items: Array<Record<string, unknown>> = [];
+  for (let i = 0; i < ranked.length; i += 3) {
+    const batch = await Promise.all(ranked.slice(i, i + 3).map(async ({ hospital, straightLineDistanceMeters }) => {
+      const destination = hospitalCoordinate(hospital);
+      const route = destination && query.includeRoutes ? await safeRoute(origin, destination) : null;
+      return {
+        id: String(hospital._id),
+        name: hospital.name,
+        type: hospital.hospitalType,
+        services: hospital.services ?? [],
+        capabilities: hospital.capabilities ?? [],
+        address: hospital.address ?? '',
+        city: hospital.city ?? '',
+        state: hospital.state ?? '',
+        country: hospital.country ?? '',
+        phone: hospital.phone ?? '',
+        latitude: destination?.latitude,
+        longitude: destination?.longitude,
+        distanceMeters: route?.distanceMeters ?? Math.round(straightLineDistanceMeters),
+        straightLineDistanceMeters: Math.round(straightLineDistanceMeters),
+        distanceType: route ? 'DRIVING' as const : 'STRAIGHT_LINE' as const,
+        etaMinutes: route?.etaMinutes ?? null,
+        estimatedTime: route ? route.etaMinutes + ' min' : null,
+        isTestHospital: Boolean(demoHospitalId && String(hospital._id) === demoHospitalId),
+        emergencyAvailability: hospital.emergencyAvailability,
+        verified: hospital.verificationStatus === 'VERIFIED',
+        lastUpdated: hospital.updatedAt.toISOString(),
+      };
+    }));
+    items.push(...batch);
+  }
   return { items, pagination: { page: 1, limit: query.limit, total: items.length, totalPages: items.length ? 1 : 0 }, searchedAt: new Date().toISOString() };
 };
 
@@ -291,7 +336,8 @@ export const createEmergencyRequest = async (userId: string, input: CreateEmerge
   if (existing) {
     if (String(existing.hospitalId) !== String(hospitalId) || existing.situationType !== input.situationType ||
         (existing.category ?? categoryIdForSituation(existing.situationType)) !== requestedCategory ||
-        existing.latitude !== input.latitude || existing.longitude !== input.longitude) {
+        existing.latitude !== input.latitude || existing.longitude !== input.longitude ||
+        !samePatientDetails(existing as EmergencyRecord, input)) {
       throw new AppError('IDEMPOTENCY_KEY_REUSED', 'This submission key was already used for a different SOS payload. Refresh the request and try again.', 409);
     }
     return { ...output(existing as EmergencyRecord), dispatch: await dispatchSummary(existing._id) };
@@ -317,10 +363,12 @@ export const createEmergencyRequest = async (userId: string, input: CreateEmerge
   const route = await safeRoute({ latitude: input.latitude, longitude: input.longitude }, destination);
   const now = new Date();
   const requestingUser = await UserModel.findById(userObjectId).select('name phone').lean().exec();
-  const patientName = requestingUser?.name || 'Emergency Patient';
-  const patientPhone = requestingUser?.phone || 'Emergency Contact';
-  const patientAge = 34;
-  const patientGender = 'Male';
+  const patientName = input.isForSomeoneElse
+    ? input.patientName ?? 'Emergency Patient'
+    : requestingUser?.name || 'Emergency Patient';
+  const patientPhone = input.isForSomeoneElse
+    ? input.patientPhone ?? 'Emergency Contact'
+    : requestingUser?.phone || 'Emergency Contact';
   const severity: 'CRITICAL' | 'URGENT' | 'STANDARD' = ['accident_injury', 'chest_pain', 'stroke_symptoms', 'unconscious_person'].includes(requestedCategory)
     ? 'CRITICAL'
     : ['severe_bleeding', 'breathing_difficulty', 'burn'].includes(requestedCategory)
@@ -351,12 +399,12 @@ export const createEmergencyRequest = async (userId: string, input: CreateEmerge
         location: input.location,
         latitude: input.latitude,
         longitude: input.longitude,
+        isForSomeoneElse: input.isForSomeoneElse,
         etaMinutes: route?.etaMinutes,
         routeDistanceMeters: route?.distanceMeters,
         patientName,
         patientPhone,
-        patientAge,
-        patientGender,
+        patientAge: input.isForSomeoneElse ? input.patientAge : undefined,
         severity,
         pickupOtp,
         pickupOtpVerified: false,
@@ -412,7 +460,8 @@ export const createEmergencyRequest = async (userId: string, input: CreateEmerge
       if (duplicate) {
         if (String(duplicate.hospitalId) !== String(hospitalId) || duplicate.situationType !== input.situationType ||
             (duplicate.category ?? categoryIdForSituation(duplicate.situationType)) !== requestedCategory ||
-            duplicate.latitude !== input.latitude || duplicate.longitude !== input.longitude) {
+            duplicate.latitude !== input.latitude || duplicate.longitude !== input.longitude ||
+            !samePatientDetails(duplicate as EmergencyRecord, input)) {
           throw new AppError('IDEMPOTENCY_KEY_REUSED', 'This submission key was already used for a different SOS payload. Refresh the request and try again.', 409);
         }
         return { ...output(duplicate as EmergencyRecord), dispatch: await dispatchSummary(duplicate._id) };
@@ -458,9 +507,26 @@ export const listUserEmergencyRequests = async (
       .exec(),
     EmergencyRequestModel.countDocuments(filter).exec(),
   ]);
+  const itemIds = items.map((item) => item._id);
+  const [canCancelIds, dispatchJobs] = await Promise.all([
+    getCancelableEmergencyIds(items),
+    itemIds.length
+      ? DispatchJobModel.find({ emergencyRequestId: { $in: itemIds } })
+          .select('emergencyRequestId status attempts deadlineAt exhaustedAt escalatedAt escalationReason')
+          .lean()
+          .exec()
+      : Promise.resolve([]),
+  ]);
+  const dispatchByEmergencyId = new Map(
+    dispatchJobs.map((job) => [String(job.emergencyRequestId), formatDispatchJobSummary(job)]),
+  );
 
   return {
-    items: await Promise.all(items.map(async (item) => ({ ...output(item), dispatch: await dispatchSummary(item._id) }))),
+    items: items.map((item) => ({
+      ...output(item),
+      canCancel: canCancelIds.has(String(item._id)),
+      dispatch: dispatchByEmergencyId.get(String(item._id)) ?? null,
+    })),
     pagination: { page: query.page, limit: query.limit, total, totalPages: total === 0 ? 0 : Math.ceil(total / query.limit) },
   };
 };
@@ -470,7 +536,8 @@ export const getUserEmergencyRequest = async (userId: string, emergencyId: strin
   const requestId = assertId(emergencyId, 'emergency');
   const request = await EmergencyRequestModel.findOne({ _id: requestId, userId: userObjectId }).lean().exec();
   if (!request) throw new AppError('NOT_FOUND', 'Emergency request not found', 404);
-  return { ...output(request), dispatch: await dispatchSummary(request._id) };
+  const canCancel = (await getCancelableEmergencyIds([request])).has(String(request._id));
+  return { ...output(request), canCancel, dispatch: await dispatchSummary(request._id) };
 };
 
 export const cancelUserEmergencyRequest = async (userId: string, emergencyId: string) => {
@@ -581,7 +648,7 @@ export const cancelUserEmergencyRequest = async (userId: string, emergencyId: st
 
   const persistedCancellation = updatedRequest as EmergencyRecord | null;
   if (!persistedCancellation) throw new AppError('EMERGENCY_CANCEL_FAILED', 'Emergency cancellation did not complete', 500);
-  const out = { ...output(persistedCancellation), dispatch: await dispatchSummary(persistedCancellation._id) };
+  const out = { ...output(persistedCancellation), canCancel: false, dispatch: await dispatchSummary(persistedCancellation._id) };
   try { await recordHospitalCoordinationEvent({ emergencyId: String(persistedCancellation._id), type: 'EMERGENCY_CANCELLED' }); }
   catch (error) { console.error('Hospital cancellation notification will reconcile from persisted emergency state:', error instanceof Error ? error.message : 'notification persistence failed'); }
   const statusRefresh = { event: 'STATUS_REFRESH', status: out.status, timestamp: new Date().toISOString() };

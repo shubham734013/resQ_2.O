@@ -28,28 +28,29 @@ const variantStyles: Record<ButtonVariant, string> = {
 const variantInlineStyles: Record<ButtonVariant, React.CSSProperties> = {
   primary: {
     background: 'linear-gradient(135deg, #f43f5e 0%, #e11d48 100%)',
-    boxShadow: '0 4px 16px rgba(244,63,94,0.25)',
+    boxShadow: '0 4px 14px rgba(244,63,94,0.22)',
     border: '1px solid transparent',
   },
   secondary: {
-    background: 'rgba(255,255,255,0.06)',
-    border: '1px solid rgba(255,255,255,0.10)',
-    color: 'rgba(255,255,255,0.80)',
+    background: '#ffffff',
+    border: '1px solid #cbd5e1',
+    color: '#1e293b',
+    boxShadow: '0 1px 2px rgba(15,23,42,0.04)',
   },
   emergency: {
     background: 'linear-gradient(135deg, #f43f5e 0%, #be123c 100%)',
-    boxShadow: '0 4px 20px rgba(244,63,94,0.35)',
+    boxShadow: '0 4px 18px rgba(244,63,94,0.32)',
     border: '1px solid transparent',
   },
   outline: {
     background: 'transparent',
-    border: '1px solid rgba(255,255,255,0.14)',
-    color: 'rgba(255,255,255,0.75)',
+    border: '1px solid #cbd5e1',
+    color: '#334155',
   },
   ghost: {
     background: 'transparent',
     border: '1px solid transparent',
-    color: 'rgba(255,255,255,0.55)',
+    color: '#475569',
   },
 };
 

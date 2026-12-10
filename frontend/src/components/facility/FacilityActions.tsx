@@ -3,6 +3,7 @@ import { useNavigate } from 'react-router-dom';
 import { Bookmark, BookmarkCheck, Navigation, Phone, ShieldAlert, Building2, Calendar } from 'lucide-react';
 import type { Facility } from '../../types/facility';
 import { useRemoveSavedFacility, useSaveFacility, useSavedFacilities } from '../../hooks/useUser';
+import { CrossfadeIconButton } from '../common/Microinteractions';
 import { CareRequestModal } from './CareRequestModal';
 import { AppointmentBookingModal } from './AppointmentBookingModal';
 
@@ -27,10 +28,7 @@ export const FacilityActions = ({
   const saved = useSavedFacilities();
   const save = useSaveFacility();
   const remove = useRemoveSavedFacility();
-  const isServerSaved = Boolean(saved.data?.items.some((item) => item.id === facility.id));
-  const [overrideSaved, setOverrideSaved] = useState<boolean | null>(null);
-  const isSaved = overrideSaved ?? isServerSaved;
-
+  const isSaved = Boolean(saved.data?.items.some((item) => item.id === facility.id));
   const [isCareRequestOpen, setIsCareRequestOpen] = useState(false);
   const [isAppointmentOpen, setIsAppointmentOpen] = useState(false);
 
@@ -52,9 +50,9 @@ export const FacilityActions = ({
 
   const toggleSaved = () => {
     if (isSaved) {
-      remove.mutate(facility.id, { onSuccess: () => setOverrideSaved(false) });
+      remove.mutate(facility.id);
     } else {
-      save.mutate(facility.id, { onSuccess: () => setOverrideSaved(true) });
+      save.mutate(facility.id);
     }
   };
 
@@ -120,19 +118,21 @@ export const FacilityActions = ({
               <span>Call</span>
             </button>
 
-            <button
-              type="button"
+            <CrossfadeIconButton
+              active={isSaved}
+              pending={save.isPending || remove.isPending}
+              confirmed={save.isSuccess || remove.isSuccess}
               onClick={toggleSaved}
-              disabled={save.isPending || remove.isPending}
-              className={`flex items-center justify-center gap-1.5 py-3 px-4 rounded-xl border text-xs font-semibold transition cursor-pointer disabled:opacity-50 ${
+              activeIcon={<BookmarkCheck className="w-4 h-4 text-emerald-400" />}
+              inactiveIcon={<Bookmark className="w-4 h-4 text-zinc-300" />}
+              activeLabel="Remove saved hospital"
+              inactiveLabel="Save hospital"
+              className={`border ${
                 isSaved
-                  ? 'border-emerald-500/30 bg-emerald-500/10 text-emerald-300'
-                  : 'border-white/10 bg-white/[0.04] hover:bg-white/[0.08] text-zinc-300'
+                  ? 'border-emerald-500/30 bg-emerald-500/10'
+                  : 'border-white/10 bg-white/[0.04] hover:bg-white/[0.08]'
               }`}
-            >
-              {isSaved ? <BookmarkCheck className="w-4 h-4 text-emerald-400" /> : <Bookmark className="w-4 h-4" />}
-              <span>{isSaved ? 'Saved' : 'Save'}</span>
-            </button>
+            />
 
             <button
               type="button"

@@ -96,7 +96,7 @@ export const SearchPage = () => {
     : DEFAULT_JAIPUR_COORDINATES;
 
   return (
-    <div className="relative flex-1 flex flex-col h-[calc(100vh-4.5rem)] overflow-hidden bg-[#070709] text-zinc-100 font-sans selection:bg-rose-500/20 selection:text-rose-200">
+    <div className="relative flex-1 flex flex-col min-h-0 min-w-0 h-[calc(100vh-4.5rem)] overflow-hidden bg-[#070709] text-zinc-100 font-sans selection:bg-rose-500/20 selection:text-rose-200">
       {/* ─── Ambient Crimson/Amber Background Radiant Glows ────────────────── */}
       <div className="pointer-events-none absolute inset-0 overflow-hidden z-0">
         <div
@@ -110,11 +110,11 @@ export const SearchPage = () => {
       </div>
 
       {/* ─── Desktop Dual-Panel Layout (45% Directory / 55% Dark Map) ───────── */}
-      <div className="hidden md:flex flex-1 h-full overflow-hidden relative z-10">
+      <div className="hidden md:flex flex-1 min-h-0 min-w-0 overflow-hidden relative z-10">
         {/* ── 1. LEFT DIRECTORY CONTAINER (45%) ── */}
         <aside
           aria-label="Nearby hospitals"
-          className="w-[45%] shrink-0 bg-zinc-950/40 backdrop-blur-md border-r border-white/10 flex flex-col h-full shadow-2xl relative z-10 overflow-hidden"
+          className="w-[45%] min-h-0 shrink-0 bg-zinc-950/40 backdrop-blur-md border-r border-white/10 flex flex-col shadow-2xl relative z-10 overflow-hidden"
         >
           {/* Top Search & Filter Bar */}
           <div className="p-6 border-b border-white/10 space-y-4 shrink-0 bg-zinc-950/60 backdrop-blur-md">
@@ -181,11 +181,13 @@ export const SearchPage = () => {
                 {activeQuery ? 'matching facilities' : 'facilities nearby'}
               </span>
             </div>
-            <span className="text-zinc-500 text-[11px]">Jaipur, Sectors 1–12</span>
+            <span className="text-zinc-500 text-[11px]">
+              {hasLocation ? (currentLocation.label || 'Nearby care') : 'Location unavailable'}
+            </span>
           </div>
 
           {/* Facilities List (Scrollable) */}
-          <div className="flex-1 overflow-y-auto p-6 space-y-4">
+          <div className="min-h-0 flex-1 overflow-y-auto p-6 space-y-4">
             {selectedFacility && (
               <div className="mb-4 space-y-2">
                 <div className="flex items-center justify-between text-[11px] font-mono font-semibold uppercase tracking-wider text-zinc-400">
@@ -231,10 +233,10 @@ export const SearchPage = () => {
         {/* ── 2. RIGHT GOOGLE MAPS PANEL (55%) ── */}
         <section
           aria-label="Map of nearby care"
-          className="w-[55%] flex-1 h-full min-w-0 p-4 lg:p-6 flex flex-col relative z-10 overflow-hidden"
+          className="w-[55%] flex-1 min-h-0 min-w-0 p-4 lg:p-6 flex flex-col relative z-10 overflow-hidden"
         >
           {/* Map Viewport Container: Dark Glass Frame */}
-          <div className="relative border border-white/10 rounded-2xl overflow-hidden shadow-2xl bg-zinc-950/90 w-full h-full">
+          <div className="relative border border-white/10 rounded-2xl overflow-hidden shadow-2xl bg-zinc-950/90 w-full h-full min-h-0">
             <MapView
               center={mapCenter}
               userLocation={hasLocation ? currentLocation : undefined}
@@ -286,7 +288,7 @@ export const SearchPage = () => {
                 Native Dark Obsidian Map
               </span>
               <span className="px-2 py-1 text-[11px] text-zinc-400 font-mono hidden sm:inline">
-                Jaipur Healthcare Grid · 50km
+                {hasLocation ? `${currentLocation.label || 'Current location'} · 50km` : '50km search radius'}
               </span>
             </div>
 
@@ -305,7 +307,7 @@ export const SearchPage = () => {
             {!hasLocation && (
               <div className="absolute left-4 top-16 z-30 rounded-xl border border-amber-500/30 bg-zinc-950/90 backdrop-blur-md px-3.5 py-2 text-xs text-amber-300 shadow-2xl flex items-center gap-2">
                 <span className="h-1.5 w-1.5 rounded-full bg-amber-400 animate-ping" />
-                <span>We cannot find your place. Showing the default map for Jaipur.</span>
+                <span>Location unavailable. Showing default map center.</span>
               </div>
             )}
           </div>

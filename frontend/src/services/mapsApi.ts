@@ -61,10 +61,17 @@ export const mapsApi = {
     if (options.capability) params.set('capability', options.capability);
     return request<{ items: FacilityMapItem[]; pagination: { page: number; limit: number; total: number; totalPages: number } }>('/facilities/nearby?' + params.toString());
   },
-  nearbyAmbulances: (latitude: number, longitude: number, radius = 10000) =>
-    request<{ items: AmbulanceMapItem[]; updatedAt: string }>(
-      '/ambulances/nearby?latitude=' + latitude + '&longitude=' + longitude + '&radius=' + radius,
-    ),
+  nearbyAmbulances: (latitude: number, longitude: number, radius = 10000, limit = 8) => {
+    const params = new URLSearchParams({
+      latitude: String(latitude),
+      longitude: String(longitude),
+      radius: String(radius),
+      limit: String(limit),
+    });
+    return request<{ items: AmbulanceMapItem[]; updatedAt: string }>(
+      '/ambulances/nearby?' + params.toString(),
+    );
+  },
   route: (input: RouteRequest) => {
     // Send only fields accepted by the strict backend schema; never pass UI metadata through.
     const body: RouteRequest = {
@@ -80,6 +87,11 @@ export const mapsApi = {
     request<{ placeId: string; formattedAddress: string; latitude: number; longitude: number }>(
       '/geocoding',
       { method: 'POST', body: JSON.stringify({ address }) },
+    ),
+  reverseGeocode: (latitude: number, longitude: number) =>
+    request<{ formattedAddress: string }>(
+      '/geocoding/reverse',
+      { method: 'POST', body: JSON.stringify({ latitude, longitude }) },
     ),
   placeSearch: (query: string): Promise<PlaceSearchResult[]> =>
     request<PlaceSearchResult[]>('/places/search', { method: 'POST', body: JSON.stringify({ query }) }),

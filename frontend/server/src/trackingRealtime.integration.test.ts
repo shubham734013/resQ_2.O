@@ -208,6 +208,23 @@ test('Socket.IO authorizes resource rooms, fans GPS to user/hospital, recovers v
     const inboxAfterAckData = (await inboxAfterAck.json() as { data: { items: Array<{ id: string; state: string }> } }).data;
     assert.equal(inboxAfterAckData.items.find((item) => item.id === firstPersistedAlert?.id)?.state, 'ACKNOWLEDGED', 'acknowledgement state survives a refresh');
 
+    const crossHospitalCancelAcknowledgement = await fetch(url + '/api/v1/hospital/coordination/notifications/' + firstPersistedAlert?.id + '/cancel-acknowledgement', {
+      method: 'POST',
+      headers: { ...otherHospitalCookie, 'Content-Type': 'application/json' },
+      body: '{}',
+    });
+    assert.equal(crossHospitalCancelAcknowledgement.status, 404, 'another hospital cannot cancel an acknowledgement');
+    const cancelledAcknowledgement = await fetch(url + '/api/v1/hospital/coordination/notifications/' + firstPersistedAlert?.id + '/cancel-acknowledgement', {
+      method: 'POST',
+      headers: { ...hospitalCookie, 'Content-Type': 'application/json' },
+      body: '{}',
+    });
+    assert.equal(cancelledAcknowledgement.status, 200);
+    assert.equal(((await cancelledAcknowledgement.json() as { data: { state: string } }).data).state, 'UNREAD');
+    const inboxAfterCancelAcknowledgement = await fetch(url + '/api/v1/hospital/coordination/notifications?state=UNREAD', { headers: hospitalCookie });
+    const inboxAfterCancelAcknowledgementData = (await inboxAfterCancelAcknowledgement.json() as { data: { items: Array<{ id: string; state: string }> } }).data;
+    assert.equal(inboxAfterCancelAcknowledgementData.items.find((item) => item.id === firstPersistedAlert?.id)?.state, 'UNREAD', 'cancelled acknowledgement returns to new alerts');
+
     await EmergencyRequestModel.create({
       _id: acceptEmergencyId,
       requestCode: 'TRK-ACCEPT-' + suffix.slice(-8).toUpperCase(),

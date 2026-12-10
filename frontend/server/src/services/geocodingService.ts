@@ -3,50 +3,35 @@ import { AppError } from '../utils/AppError.js';
 import { HospitalModel } from '../models/Hospital.js';
 
 export const geocodeAddress = async (address: string) => {
-  const apiKey = (env.GOOGLE_GEOCODING_API_KEY || env.GOOGLE_MAPS_SERVER_API_KEY)?.trim();
-  const trimmedKey = apiKey && apiKey !== 'YOUR_SERVER_GOOGLE_KEY' ? apiKey : null;
+  const trimmedKey = env.TOMTOM_API_KEY?.trim() || null;
 
   if (trimmedKey) {
     try {
-      const endpoint = 'https://maps.googleapis.com/maps/api/geocode/json?address=' + encodeURIComponent(address) + '&key=' + encodeURIComponent(trimmedKey);
+      const params = new URLSearchParams({ key: trimmedKey, limit: '1', countrySet: 'IN', language: 'en-US' });
+      const endpoint = `https://api.tomtom.com/search/2/geocode/${encodeURIComponent(address)}.json?${params}`;
       const response = await fetch(endpoint);
-      const payload = await response.json().catch(() => null) as { status?: string; results?: Array<{ place_id?: string; formatted_address?: string; geometry?: { location?: { lat?: number; lng?: number } } }> } | null;
+      const payload = await response.json().catch(() => null) as {
+        results?: Array<{ id?: string; address?: { freeformAddress?: string }; position?: { lat?: number; lon?: number } }>;
+      } | null;
 
-      if (response.ok && payload?.status === 'OK' && payload.results?.length) {
-        const result = payload.results[0];
-        const location = result?.geometry?.location;
-        if (result && typeof location?.lat === 'number' && typeof location.lng === 'number') {
+      if (response.ok && payload?.results?.length) {
+        const result = payload.results[0]!;
+        const location = result.position;
+        if (typeof location?.lat === 'number' && typeof location.lon === 'number') {
           return {
-            placeId: result.place_id ?? '',
-            formattedAddress: result.formatted_address ?? address,
+            placeId: result.id ?? '',
+            formattedAddress: result.address?.freeformAddress ?? address,
             latitude: location.lat,
-            longitude: location.lng,
+            longitude: location.lon,
           };
         }
       }
     } catch {
-      // Continue to Google Places or local MongoDB facility fallback on network or DNS errors.
+      // Continue to local MongoDB facility fallback on network or DNS errors.
     }
   }
 
-  // Fallback 1: Try Google Places search which often has valid billing/authorization
-  try {
-    const { searchGooglePlaces } = await import('./placesService.js');
-    const places = await searchGooglePlaces(address);
-    const topPlace = places[0];
-    if (topPlace && topPlace.location && typeof topPlace.location.latitude === 'number' && typeof topPlace.location.longitude === 'number') {
-      return {
-        placeId: topPlace.id,
-        formattedAddress: topPlace.formattedAddress || topPlace.displayName,
-        latitude: topPlace.location.latitude,
-        longitude: topPlace.location.longitude,
-      };
-    }
-  } catch {
-    // Continue to database search fallback
-  }
-
-  // Fallback 2: search Hospital in MongoDB matching the address or name
+  // Search local hospitals before reporting an address lookup failure.
   const escaped = address.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
   const regex = new RegExp(escaped, 'i');
   try {
@@ -69,8 +54,32 @@ export const geocodeAddress = async (address: string) => {
   }
 
   if (!trimmedKey) {
-    throw new AppError('MAPS_API_KEY_MISSING', 'Server-side Google Maps key is not configured and no local facility matched that address', 503);
+    throw new AppError('MAPS_API_KEY_MISSING', 'Server-side TomTom API key is not configured and no local facility matched that address', 503);
   }
 
   throw new AppError('GEOCODING_FAILED', 'No location was found for that address', 404);
+};
+
+export const reverseGeocodeCoordinates = async (latitude: number, longitude: number) => {
+  const key = env.TOMTOM_API_KEY?.trim();
+  if (!key) throw new AppError('MAPS_API_KEY_MISSING', 'Pickup address lookup is not configured.', 503);
+
+  try {
+    const params = new URLSearchParams({ key, language: 'en-US' });
+    const endpoint = `https://api.tomtom.com/search/2/reverseGeocode/${latitude},${longitude}.json?${params}`;
+    const response = await fetch(endpoint, { signal: AbortSignal.timeout(6000) });
+    const payload = await response.json().catch(() => null) as {
+      addresses?: Array<{ address?: { freeformAddress?: string } }>;
+    } | null;
+    const address = payload?.addresses?.[0]?.address?.freeformAddress?.trim();
+
+    if (!response.ok || !address) {
+      throw new AppError('REVERSE_GEOCODING_FAILED', 'No street address could be found for this pickup location.', 404);
+    }
+
+    return { formattedAddress: address };
+  } catch (error) {
+    if (error instanceof AppError) throw error;
+    throw new AppError('REVERSE_GEOCODING_UNAVAILABLE', 'Pickup address lookup is temporarily unavailable.', 503);
+  }
 };

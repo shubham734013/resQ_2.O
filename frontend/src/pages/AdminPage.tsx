@@ -28,7 +28,7 @@ import {
   useUpdateUserStatus,
 } from '../hooks/useAdminManagement';
 import type { AdminAccountStatus, AdminAmbulance, AdminAmbulanceDriver, AdminAmbulanceProvider, AdminHospital, AdminUser, AdminVerificationStatus } from '../types/adminManagement';
-import { adminApi } from '../services/adminApi';
+import { adminApi, type AdminDispatchCandidate } from '../services/adminApi';
 
 const Section = ({ children }: { children: ReactNode }) => <div className="w-full">{children}</div>;
 const ErrorBox = ({ message, retry }: { message: string; retry: () => void }) => <div className="flex items-center justify-between gap-4 border border-rose-200 bg-rose-50 p-4 text-sm text-rose-800"><span>{message}</span><Button size="sm" variant="secondary" onClick={retry} icon={<RefreshCw className="h-4 w-4" />}>Try again</Button></div>;
@@ -340,12 +340,50 @@ export const AdminDriversPage = () => { const [search,setSearch]=useState(''); c
 
 export const AdminEmergenciesPage = () => {
   const queryClient = useQueryClient();
-  const [manualDriverIds, setManualDriverIds] = useState<Record<string, string>>({});
-  const [escalationReason, setEscalationReason] = useState('No driver is available. Please assign one.');
+  const [selectedJobId, setSelectedJobId] = useState<string | null>(null);
+  const [selectedDriverId, setSelectedDriverId] = useState('');
+  const [candidateSearch, setCandidateSearch] = useState('');
+  const [actionReason, setActionReason] = useState('');
   const dispatchJobs = useQuery({ queryKey: ['admin-dispatch-jobs'], queryFn: () => adminApi.dispatchJobs({ limit: 50 }), refetchInterval: 5000 });
-  const refreshDispatch = async () => { await queryClient.invalidateQueries({ queryKey: ['admin-dispatch-jobs'] }); await queryClient.invalidateQueries({ queryKey: ['admin-emergencies'] }); };
+  const refreshDispatch = async () => {
+    await queryClient.invalidateQueries({ queryKey: ['admin-dispatch-jobs'] });
+    await queryClient.invalidateQueries({ queryKey: ['admin-emergencies'] });
+    await queryClient.invalidateQueries({ queryKey: ['admin-dispatch-candidates'] });
+  };
+  const defaultJobId = dispatchJobs.data?.find((job) => ['EXHAUSTED', 'ESCALATED', 'PENDING'].includes(job.status))?.id || '';
+  const selectedJobExists = dispatchJobs.data?.some((job) => job.id === selectedJobId) ?? false;
+  const activeJobId = selectedJobId === null || (selectedJobId !== '' && !selectedJobExists) ? defaultJobId : selectedJobId;
+  const activeJob = dispatchJobs.data?.find((job) => job.id === activeJobId);
+  const candidates = useQuery({
+    queryKey: ['admin-dispatch-candidates', activeJobId],
+    queryFn: () => adminApi.dispatchCandidates(activeJobId),
+    enabled: Boolean(activeJob && ['EXHAUSTED', 'ESCALATED', 'PENDING'].includes(activeJob.status)),
+    staleTime: 10_000,
+  });
+  const visibleCandidates = useMemo(() => {
+    const needle = candidateSearch.trim().toLowerCase();
+    const list = candidates.data?.candidates ?? [];
+    if (!needle) return list;
+    return list.filter((candidate) =>
+      [
+        candidate.fullName,
+        candidate.phone,
+        candidate.ambulance.registrationNumber,
+        candidate.ambulance.vehicleNumber,
+        candidate.ambulance.ambulanceType,
+        ...candidate.ambulance.capabilities,
+      ].some((value) => value.toLowerCase().includes(needle)),
+    );
+  }, [candidateSearch, candidates.data]);
   const retryDispatch = useMutation({ mutationFn: (id: string) => adminApi.retryDispatchJob(id), onSuccess: refreshDispatch });
-  const manualDispatch = useMutation({ mutationFn: ({ id, driverId }: { id: string; driverId: string }) => adminApi.manualAssignDispatchJob(id, driverId), onSuccess: refreshDispatch });
+  const manualDispatch = useMutation({
+    mutationFn: ({ id, driverId, reason }: { id: string; driverId: string; reason: string }) => adminApi.manualAssignDispatchJob(id, driverId, reason),
+    onSuccess: async () => {
+      setActionReason('');
+      setSelectedDriverId('');
+      await refreshDispatch();
+    },
+  });
   const escalateDispatch = useMutation({ mutationFn: ({ id, reason }: { id: string; reason: string }) => adminApi.escalateDispatchJob(id, reason), onSuccess: refreshDispatch });
   const [search, setSearch] = useState('');
   const [status, setStatus] = useState<string>('');
@@ -388,36 +426,150 @@ export const AdminEmergenciesPage = () => {
             </>
           )}
         </Panel>
-        <Panel title="Ambulance assignment" description="See offers and try again if no driver accepts.">
+        <Panel title="Ambulance assignment" description="Review eligible drivers, active offers, and the decision history for each dispatch job.">
           {dispatchJobs.isLoading ? <Loading /> : dispatchJobs.isError ? <ErrorBox message={message(dispatchJobs.error)} retry={() => void dispatchJobs.refetch()} /> : !dispatchJobs.data?.length ? <Empty label="No dispatch jobs have been created." /> : (
             <div className="space-y-3 p-4">
               {dispatchJobs.data.map((job) => (
-                <article key={job.id} className="rounded-xl border border-slate-200 p-4">
-                  <div className="flex flex-wrap items-start justify-between gap-3">
-                    <div><p className="font-semibold">{job.requestCode ?? job.emergencyRequestId}</p><p className="mt-1 text-xs text-slate-500">{job.situationType ?? job.category} · Round {job.generation} · {job.attempts.length} tries</p></div>
+                <article key={job.id} className="overflow-hidden rounded-xl border border-slate-200">
+                  <button
+                    type="button"
+                    aria-expanded={activeJobId === job.id}
+                    aria-controls={`dispatch-detail-${job.id}`}
+                    onClick={() => {
+                      setSelectedJobId(activeJobId === job.id ? '' : job.id);
+                      setSelectedDriverId('');
+                      setCandidateSearch('');
+                      setActionReason('');
+                    }}
+                    className="flex min-h-14 w-full flex-wrap items-center justify-between gap-3 px-4 py-3 text-left hover:bg-slate-50 focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-teal-700"
+                  >
+                    <span className="min-w-0">
+                      <span className="block truncate text-sm font-semibold text-slate-950">{job.requestCode ?? job.emergencyRequestId}</span>
+                      <span className="mt-1 block text-xs text-slate-500">{job.situationType ?? job.category} · Round {job.generation} · {job.attempts.length} offers</span>
+                    </span>
                     <Status value={job.status} />
-                  </div>
-                  {job.deadlineAt && <p className="mt-2 text-xs text-slate-600">Offer ends: {new Date(job.deadlineAt).toLocaleString()}</p>}
-                  {job.escalationReason && <p className="mt-2 text-xs text-amber-800">{job.escalationReason}</p>}
-                  {job.attempts.length > 0 && <div className="mt-3 space-y-2">{job.attempts.slice(-3).reverse().map((attempt) => <div key={attempt.attemptNumber + '-' + attempt.generation + '-' + attempt.driverId} className="rounded-lg bg-slate-50 p-3 text-xs"><div className="flex flex-wrap justify-between gap-2"><span className="font-semibold">Try {attempt.attemptNumber} · {statusLabel(attempt.status)}</span><span>{attempt.routeSource === 'DRIVING' && attempt.etaSeconds ? Math.round(attempt.etaSeconds / 60) + ' min by road' : 'Estimated distance'}</span></div><p className="mt-1 text-slate-500">Driver ID {attempt.driverId} · {Math.round(attempt.routeDistanceMeters)} m · {attempt.reason ?? 'No reason given'}</p></div>)}</div>}
-                  {['EXHAUSTED', 'ESCALATED'].includes(job.status) && <div className="mt-4 space-y-3 border-t border-slate-200 pt-3">
-                    <p className="text-xs font-semibold text-amber-900">No driver has this request. Choose what to do next. The hospital will stay the same.</p>
-                    <div className="flex flex-wrap gap-2">
-                      <Button size="sm" variant="secondary" disabled={retryDispatch.isPending} onClick={() => retryDispatch.mutate(job.id)}>Try again</Button>
-                      <Button size="sm" variant="secondary" disabled={escalateDispatch.isPending || job.status !== 'EXHAUSTED'} onClick={() => escalateDispatch.mutate({id:job.id,reason:escalationReason})}>Ask for help</Button>
+                  </button>
+                  {activeJobId === job.id && (
+                    <div id={`dispatch-detail-${job.id}`} className="space-y-4 border-t border-slate-200 p-4">
+                      {job.deadlineAt && <p className="text-xs text-slate-600">Current offer expires {new Date(job.deadlineAt).toLocaleString()}.</p>}
+                      {job.escalationReason && <p className="text-sm text-amber-900">Escalation: {job.escalationReason}</p>}
+                      {job.attempts.length > 0 && (
+                        <section aria-labelledby={`dispatch-attempts-${job.id}`}>
+                          <h4 id={`dispatch-attempts-${job.id}`} className="text-xs font-bold uppercase tracking-wide text-slate-600">Assignment history</h4>
+                          <ol className="mt-2 divide-y divide-slate-100 border-y border-slate-100">
+                            {job.attempts.slice().reverse().map((attempt) => (
+                              <li key={`${attempt.generation}-${attempt.attemptNumber}-${attempt.driverId}`} className="flex flex-wrap justify-between gap-2 py-2 text-xs">
+                                <span><b>Offer {attempt.attemptNumber}</b> · {statusLabel(attempt.status)} · Driver {attempt.driverId}</span>
+                                <span className="text-slate-600">
+                                  {attempt.routeSource === 'DRIVING' && attempt.etaSeconds !== undefined
+                                    ? `${Math.ceil(attempt.etaSeconds / 60)} min by road`
+                                    : `${Math.round(attempt.routeDistanceMeters / 100) / 10} km distance estimate`}
+                                </span>
+                                {attempt.reason && <span className="w-full text-slate-500">{attempt.reason}</span>}
+                              </li>
+                            ))}
+                          </ol>
+                        </section>
+                      )}
+                      {job.events.length > 0 && (
+                        <section aria-labelledby={`dispatch-events-${job.id}`}>
+                          <h4 id={`dispatch-events-${job.id}`} className="text-xs font-bold uppercase tracking-wide text-slate-600">Dispatch events</h4>
+                          <ol className="mt-2 space-y-1">
+                            {job.events.slice().reverse().slice(0, 8).map((event, index) => (
+                              <li key={`${event.event}-${event.at}-${index}`} className="text-xs text-slate-600">
+                                <time dateTime={event.at}>{new Date(event.at).toLocaleString()}</time> · {statusLabel(event.event)}{event.reason ? ` — ${event.reason}` : ''}
+                              </li>
+                            ))}
+                          </ol>
+                        </section>
+                      )}
+                      {['EXHAUSTED', 'ESCALATED', 'PENDING'].includes(job.status) ? (
+                        <section className="space-y-3 border-t border-slate-200 pt-4" aria-labelledby={`dispatch-actions-${job.id}`}>
+                          <div>
+                            <h4 id={`dispatch-actions-${job.id}`} className="text-sm font-bold text-slate-900">Choose an operational action</h4>
+                            <p className="mt-1 text-xs text-slate-600">Currently eligible drivers with fresh location are listed. Manual assignments and escalations require a reason.</p>
+                          </div>
+                          <div className="grid gap-2 sm:grid-cols-[minmax(0,1fr)_auto_auto]">
+                            <label className="sr-only" htmlFor={`candidate-search-${job.id}`}>Search eligible drivers</label>
+                            <input
+                              id={`candidate-search-${job.id}`}
+                              value={candidateSearch}
+                              onChange={(event) => setCandidateSearch(event.target.value)}
+                              placeholder="Search name, vehicle, category, or capability"
+                              className="h-10 min-w-0 rounded-lg border border-slate-300 px-3 text-sm text-slate-900 focus:border-teal-700 focus:outline-none focus:ring-2 focus:ring-teal-700/20"
+                            />
+                            <Button size="sm" variant="secondary" disabled={retryDispatch.isPending || !['EXHAUSTED', 'ESCALATED'].includes(job.status)} onClick={() => retryDispatch.mutate(job.id)}>Retry dispatch</Button>
+                            <Button size="sm" variant="secondary" disabled={escalateDispatch.isPending || job.status !== 'EXHAUSTED' || actionReason.trim().length < 5} onClick={() => escalateDispatch.mutate({ id: job.id, reason: actionReason.trim() })}>Escalate</Button>
+                          </div>
+                          {candidates.isLoading ? <Loading /> : candidates.isError ? <ErrorBox message={message(candidates.error)} retry={() => void candidates.refetch()} /> : !visibleCandidates.length ? (
+                            <Empty label={candidateSearch ? 'No eligible drivers match this search.' : 'No eligible drivers are available for this request right now.'} />
+                          ) : (
+                            <fieldset className="space-y-1">
+                              <legend className="mb-2 text-xs font-semibold text-slate-700">Eligible drivers</legend>
+                              {visibleCandidates.map((candidate: AdminDispatchCandidate) => (
+                                <label key={candidate.driverId} className="flex min-h-16 cursor-pointer items-start gap-3 border-b border-slate-100 px-2 py-3 hover:bg-slate-50">
+                                  <input
+                                    type="radio"
+                                    name={`dispatch-driver-${job.id}`}
+                                    value={candidate.driverId}
+                                    checked={selectedDriverId === candidate.driverId}
+                                    onChange={() => setSelectedDriverId(candidate.driverId)}
+                                    className="mt-1 h-4 w-4 accent-teal-700"
+                                  />
+                                  <span className="min-w-0 flex-1">
+                                    <span className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1">
+                                      <span className="font-semibold text-slate-900">{candidate.fullName} · {candidate.ambulance.vehicleNumber || candidate.ambulance.registrationNumber}</span>
+                                      <span className="text-xs text-slate-700">
+                                        {candidate.routeSource === 'DRIVING' && candidate.etaSeconds !== null
+                                          ? `${Math.ceil(candidate.etaSeconds / 60)} min by road`
+                                          : `${Math.round(candidate.distanceMeters / 100) / 10} km distance estimate`}
+                                      </span>
+                                    </span>
+                                    <span className="mt-1 block text-xs text-slate-600">
+                                      {candidate.ambulance.ambulanceType} · {candidate.qualificationStatus} license · GPS {candidate.gpsAgeSeconds === null ? 'unavailable' : `${candidate.gpsAgeSeconds}s old`} · Inspection {candidate.ambulance.inspectionStatus.toLowerCase()}
+                                    </span>
+                                    {candidate.ambulance.capabilities.length > 0 && <span className="mt-1 block text-xs text-slate-500">Capabilities: {candidate.ambulance.capabilities.join(', ')}</span>}
+                                  </span>
+                                </label>
+                              ))}
+                            </fieldset>
+                          )}
+                          <label className="block text-xs font-semibold text-slate-700" htmlFor={`dispatch-reason-${job.id}`}>
+                            Reason for manual assignment or escalation
+                            <textarea
+                              id={`dispatch-reason-${job.id}`}
+                              value={actionReason}
+                              onChange={(event) => setActionReason(event.target.value)}
+                              minLength={5}
+                              maxLength={500}
+                              rows={2}
+                              aria-describedby={`dispatch-reason-help-${job.id}`}
+                              className="mt-1 block w-full rounded-lg border border-slate-300 px-3 py-2 text-sm text-slate-900 focus:border-teal-700 focus:outline-none focus:ring-2 focus:ring-teal-700/20"
+                            />
+                          </label>
+                          <p id={`dispatch-reason-help-${job.id}`} className="text-xs text-slate-500">At least 5 characters. The reason is recorded with the dispatch event.</p>
+                          <div className="flex justify-end">
+                            <Button
+                              size="sm"
+                              variant="primary"
+                              disabled={manualDispatch.isPending || actionReason.trim().length < 5 || !visibleCandidates.some((candidate) => candidate.driverId === selectedDriverId)}
+                              onClick={() => manualDispatch.mutate({ id: job.id, driverId: selectedDriverId, reason: actionReason.trim() })}
+                            >
+                              Assign selected driver
+                            </Button>
+                          </div>
+                        </section>
+                      ) : (
+                        <p className="text-xs text-slate-600">An offer is active. Wait for the driver's response or offer expiry before choosing another driver.</p>
+                      )}
                     </div>
-                    <div className="grid gap-2 sm:grid-cols-[1fr_auto]">
-                      <input aria-label="Driver ID for manual assignment" value={manualDriverIds[job.id] ?? ''} onChange={(event) => setManualDriverIds((old) => ({...old,[job.id]:event.target.value.trim()}))} placeholder="Driver ID" className="h-10 rounded-lg border border-slate-300 px-3 text-xs" />
-                      <Button size="sm" variant="primary" disabled={manualDispatch.isPending || !/^[a-f\d]{24}$/i.test(manualDriverIds[job.id] ?? '')} onClick={() => manualDispatch.mutate({id:job.id,driverId:manualDriverIds[job.id]})}>Assign driver</Button>
-                    </div>
-                    <input aria-label="Escalation reason" value={escalationReason} onChange={(event) => setEscalationReason(event.target.value)} className="h-10 w-full rounded-lg border border-slate-300 px-3 text-xs" />
-                  </div>}
+                  )}
                 </article>
               ))}
             </div>
           )}
-          {(retryDispatch.isError || manualDispatch.isError || escalateDispatch.isError) && <p role="alert" className="px-4 pb-4 text-sm text-rose-700">{message(retryDispatch.error || manualDispatch.error || escalateDispatch.error)}</p>}
-          {(retryDispatch.isSuccess || manualDispatch.isSuccess || escalateDispatch.isSuccess) && <p role="status" className="px-4 pb-4 text-sm text-emerald-700">Done.</p>}
+          {(retryDispatch.isError || manualDispatch.isError || escalateDispatch.isError) && <p role="alert" aria-live="assertive" className="px-4 pb-4 text-sm text-rose-700">{message(retryDispatch.error || manualDispatch.error || escalateDispatch.error)}</p>}
+          {(retryDispatch.isSuccess || manualDispatch.isSuccess || escalateDispatch.isSuccess) && <p role="status" aria-live="polite" className="px-4 pb-4 text-sm text-emerald-700">Dispatch action recorded.</p>}
         </Panel>
       </AdminPage>
     </Section>

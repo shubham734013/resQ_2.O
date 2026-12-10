@@ -2,44 +2,31 @@ import { env } from '../config/env.js';
 import { AppError } from '../utils/AppError.js';
 import { HospitalModel } from '../models/Hospital.js';
 
-interface GooglePlace {
-  id?: string;
-  displayName?: { text?: string; languageCode?: string };
-  formattedAddress?: string;
-  location?: { latitude?: number; longitude?: number };
-}
-
-export const searchGooglePlaces = async (query: string) => {
-  const apiKey = (env.GOOGLE_PLACES_API_KEY || env.GOOGLE_MAPS_SERVER_API_KEY)?.trim();
-  const trimmedKey = apiKey && apiKey !== 'YOUR_SERVER_GOOGLE_KEY' ? apiKey : null;
+export const searchTomTomPlaces = async (query: string) => {
+  const trimmedKey = env.TOMTOM_API_KEY?.trim() || null;
 
   if (trimmedKey) {
     try {
-      const response = await fetch('https://places.googleapis.com/v1/places:searchText', {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          'X-Goog-Api-Key': trimmedKey,
-          'X-Goog-FieldMask': 'places.id,places.displayName,places.formattedAddress,places.location',
-        },
-        body: JSON.stringify({ textQuery: query, languageCode: 'en', regionCode: 'IN', maxResultCount: 8 }),
-      });
+      const params = new URLSearchParams({ key: trimmedKey, limit: '8', countrySet: 'IN', language: 'en-US' });
+      const response = await fetch(`https://api.tomtom.com/search/2/search/${encodeURIComponent(query)}.json?${params}`);
 
       if (response.ok) {
-        const payload = await response.json().catch(() => null) as { places?: GooglePlace[] } | null;
-        const googleItems = (payload?.places ?? []).flatMap((place) => {
-          const latitude = place.location?.latitude;
-          const longitude = place.location?.longitude;
+        const payload = await response.json().catch(() => null) as {
+          results?: Array<{ id?: string; poi?: { name?: string }; address?: { freeformAddress?: string }; position?: { lat?: number; lon?: number } }>;
+        } | null;
+        const tomTomItems = (payload?.results ?? []).flatMap((place) => {
+          const latitude = place.position?.lat;
+          const longitude = place.position?.lon;
           if (!place.id || typeof latitude !== 'number' || typeof longitude !== 'number') return [];
           return [{
             id: place.id,
-            displayName: place.displayName?.text ?? 'Place',
-            formattedAddress: place.formattedAddress ?? '',
+            displayName: place.poi?.name ?? 'Place',
+            formattedAddress: place.address?.freeformAddress ?? '',
             location: { latitude, longitude },
           }];
         });
-        if (googleItems.length > 0) {
-          return googleItems;
+        if (tomTomItems.length > 0) {
+          return tomTomItems;
         }
       }
     } catch {
@@ -75,7 +62,7 @@ export const searchGooglePlaces = async (query: string) => {
   }
 
   if (!trimmedKey) {
-    throw new AppError('PLACES_API_KEY_MISSING', 'Server-side Google Places API key is not configured and no local facilities match the query', 503);
+    throw new AppError('PLACES_API_KEY_MISSING', 'Server-side TomTom API key is not configured and no local facilities match the query', 503);
   }
 
   return [];

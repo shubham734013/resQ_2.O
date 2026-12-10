@@ -33,11 +33,18 @@ export interface HospitalEmergency {
   id: string;
   requestCode: string;
   situationType: string;
+  category?: string;
   reportedAt: string;
   location?: string;
+  landmark?: string;
   latitude?: number;
   longitude?: number;
   status: HospitalEmergencyStatus;
+  isForSomeoneElse?: boolean;
+  patientIdentityUnknown?: boolean;
+  quickSos?: boolean;
+  symptomsSummary?: string;
+  accessibilityNeeds?: string;
   ambulanceId?: string;
   ambulanceProviderId?: string;
   driverId?: string;
@@ -137,6 +144,7 @@ export interface HospitalCoordinationDetail {
   emergency: {
     id: string; requestCode: string; category: string; situationType: string; reportedAt: string;
     status: HospitalEmergencyStatus; pickup: { label?: string; latitude?: number; longitude?: number }; etaMinutes?: number;
+    isForSomeoneElse?: boolean;
     patientName?: string; patientPhone?: string; patientAge?: number; patientGender?: string;
   };
   patient: { caseId: string; coordinationStatus: HospitalPatientStatus; receivedAt: string; etaMinutes?: number } | null;

@@ -11,6 +11,7 @@ import {
   Send,
   ShieldCheck,
 } from 'lucide-react';
+import { userApi } from '../../services/userApi';
 
 type InquiryType =
   | 'General Inquiry'
@@ -42,21 +43,30 @@ export const ContactPage = () => {
   const [formData, setFormData] = useState<ContactFormData>(initialForm);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [submittedTicket, setSubmittedTicket] = useState<string | null>(null);
+  const [submitError, setSubmitError] = useState<string | null>(null);
 
   const update = (field: keyof ContactFormData, value: string) =>
     setFormData((prev) => ({ ...prev, [field]: value }));
 
-  const handleSubmit = (e: FormEvent) => {
+  const handleSubmit = async (e: FormEvent) => {
     e.preventDefault();
     setIsSubmitting(true);
-
-    // Simulate high-reliability transmission
-    setTimeout(() => {
-      const ticketId = `NOC-${Math.floor(1000 + Math.random() * 9000)}-${new Date().getFullYear()}`;
-      setIsSubmitting(false);
-      setSubmittedTicket(ticketId);
+    setSubmitError(null);
+    try {
+      const res = await userApi.submitPublicGrievance({
+        contactName: formData.fullName.trim(),
+        contactEmail: formData.email.trim(),
+        category: formData.inquiryType === 'Media & Security Governance' ? 'PRIVACY_GRIEVANCE' : 'GENERAL',
+        subject: `[${formData.inquiryType}] ${formData.organization ? `${formData.organization} (${formData.priority})` : formData.priority}`,
+        description: formData.message.trim(),
+      });
+      setSubmittedTicket(res.reference);
       setFormData(initialForm);
-    }, 1200);
+    } catch (err) {
+      setSubmitError(err instanceof Error ? err.message : 'Could not submit your request. Please try again.');
+    } finally {
+      setIsSubmitting(false);
+    }
   };
 
   return (
@@ -197,22 +207,19 @@ export const ContactPage = () => {
 
                 <div className="space-y-2 text-xs font-mono text-zinc-400">
                   <p>
-                    <span className="text-zinc-500">Emergency help:</span>{' '}
-                    <a href="mailto:dispatch@resq.gov.in" className="text-rose-300 hover:underline">
-                      dispatch@resq.gov.in
+                    <span className="text-zinc-500">General support:</span>{' '}
+                    <a href="mailto:support@resq.example" className="text-rose-300 hover:underline">
+                      support@resq.example
                     </a>
                   </p>
                   <p>
-                    <span className="text-zinc-500">Other help:</span>{' '}
-                    <a href="mailto:operations@resq.local" className="text-zinc-200 hover:underline">
-                      operations@resq.local
+                    <span className="text-zinc-500">Grievance Officer (DPDP/IT Rules):</span>{' '}
+                    <a href="mailto:grievance-officer@resq.example" className="text-zinc-200 hover:underline">
+                      grievance-officer@resq.example
                     </a>
                   </p>
-                  <p>
-                    <span className="text-zinc-500">Account checks:</span>{' '}
-                    <a href="mailto:governance@resq.local" className="text-zinc-200 hover:underline">
-                      governance@resq.local
-                    </a>
+                  <p className="text-[11px] text-zinc-500 font-sans pt-1">
+                    For life-threatening emergencies, call India&apos;s official emergency helpline <strong>112</strong> directly.
                   </p>
                 </div>
               </div>
@@ -404,8 +411,13 @@ export const ContactPage = () => {
                       </button>
                     </div>
 
+                    {submitError && (
+                      <p role="alert" className="rounded-xl border border-rose-500/30 bg-rose-500/10 px-4 py-3 text-xs text-rose-200">
+                        {submitError}
+                      </p>
+                    )}
                     <p className="text-center text-[11px] font-mono text-zinc-500">
-                      We lock your message while sending it (TLS 1.3) and while it is saved (AES-256).
+                      Submissions are saved to our support and grievance queue for review.
                     </p>
                   </form>
                 )}

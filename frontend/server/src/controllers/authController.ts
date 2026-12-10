@@ -13,13 +13,25 @@ import {
   linkSocialAccount,
   updateDriverProfile,
   initiatePasswordReset,
+  verifyPasswordResetOtp,
   completePasswordReset,
+  completePasswordResetWithOtp,
   verifyAdminMfaLogin,
   setupAdminMfa,
   confirmAdminMfaSetup,
   disableAdminMfa,
   getAdminMfaStatus,
 } from '../services/authService.js';
+import {
+  activateHospitalStaff,
+  loginHospitalStaff,
+  requestHospitalStaffPasswordReset,
+  resetHospitalStaffPassword,
+  verifyHospitalStaffMfaLogin,
+  setupHospitalStaffMfa,
+  confirmHospitalStaffMfa,
+  disableHospitalStaffMfa,
+} from '../services/hospitalStaffAuthService.js';
 import { clearAuthCookies, getCookie, REFRESH_TOKEN_COOKIE, setAuthCookies } from '../utils/cookies.js';
 import { sendSuccess } from '../utils/apiResponse.js';
 import type {
@@ -30,6 +42,7 @@ import type {
   SocialAuthInput,
   DriverProfileInput,
   ForgotPasswordInput,
+  VerifyResetOtpInput,
   ResetPasswordInput,
   AdminMfaVerifyLoginInput,
   AdminMfaConfirmSetupInput,
@@ -46,7 +59,7 @@ export const registerAmbulanceDriverController=async(req:Request,res:Response)=>
 const sendLoginResponse=(res:Response,result:Awaited<ReturnType<typeof login>>)=>{setAuthCookies(res,result.accessToken,result.refreshToken);sendSuccess(res,{user:result.user});};
 export const loginController=async(req:Request,res:Response)=>sendLoginResponse(res,await login(req.body as LoginInput));
 export const adminLoginController = async (req: Request, res: Response) => {
-  const result = await adminLogin(req.body as LoginInput);
+  const result = await adminLogin(req.body as LoginInput, { ip: req.ip, userAgent: req.get('user-agent') });
   if (result.mfaRequired) {
     // MFA enrolled — return challenge token; no session yet.
     sendSuccess(res, {
@@ -71,7 +84,10 @@ export const adminLoginController = async (req: Request, res: Response) => {
 };
 
 export const adminMfaVerifyLoginController = async (req: Request, res: Response) => {
-  const result = await verifyAdminMfaLogin(req.body as AdminMfaVerifyLoginInput);
+  const result = await verifyAdminMfaLogin(req.body as AdminMfaVerifyLoginInput, {
+    ip: req.ip,
+    userAgent: req.get('user-agent'),
+  });
   sendLoginResponse(res, result);
 };
 
@@ -94,6 +110,52 @@ export const adminMfaStatusController = async (req: AuthenticatedRequest, res: R
   const result = await getAdminMfaStatus(req.auth!);
   sendSuccess(res, result);
 };
+
+export const hospitalStaffLoginController = async (req: Request, res: Response) => {
+  const result = await loginHospitalStaff(req.body as {
+    hospitalRegistrationNumber: string;
+    email: string;
+    password: string;
+  });
+  if (!('accessToken' in result)) {
+    clearAuthCookies(res);
+    sendSuccess(res, result);
+    return;
+  }
+  setAuthCookies(res, result.accessToken, result.refreshToken);
+  sendSuccess(res, { user: result.user });
+};
+
+export const hospitalStaffMfaVerifyLoginController = async (req: Request, res: Response) => {
+  const result = await verifyHospitalStaffMfaLogin(req.body as { mfaToken: string; code: string });
+  setAuthCookies(res, result.accessToken, result.refreshToken);
+  sendSuccess(res, { user: result.user });
+};
+
+export const hospitalStaffMfaSetupController = async (req: AuthenticatedRequest, res: Response) =>
+  sendSuccess(res, await setupHospitalStaffMfa(req.auth!));
+
+export const hospitalStaffMfaConfirmController = async (req: AuthenticatedRequest, res: Response) =>
+  sendSuccess(res, await confirmHospitalStaffMfa(req.auth!, (req.body as { code: string }).code));
+
+export const hospitalStaffMfaDisableController = async (req: AuthenticatedRequest, res: Response) =>
+  sendSuccess(res, await disableHospitalStaffMfa(
+    req.auth!,
+    req.body as { password: string; code: string },
+  ));
+
+export const hospitalStaffActivationController = async (req: Request, res: Response) => {
+  sendSuccess(res, await activateHospitalStaff(req.body as { token: string; password: string }));
+};
+
+export const hospitalStaffForgotPasswordController = async (req: Request, res: Response) => {
+  await requestHospitalStaffPasswordReset(req.body as { hospitalRegistrationNumber: string; email: string });
+  sendSuccess(res, { message: 'If this staff account exists, a password reset link has been sent.' });
+};
+
+export const hospitalStaffResetPasswordController = async (req: Request, res: Response) => {
+  sendSuccess(res, await resetHospitalStaffPassword(req.body as { token: string; password: string }));
+};
 export const socialLoginController=async(req:Request,res:Response)=>{
   const provider= req.params.provider as SocialProvider;
   const input=req.body as SocialAuthInput;
@@ -112,16 +174,31 @@ export const refreshController=async(req:Request,res:Response)=>{const token=get
 export const driverProfileController=async(req:AuthenticatedRequest,res:Response)=>sendSuccess(res,await updateDriverProfile(req.auth!,req.body as DriverProfileInput));
 export const forgotPasswordController = async (req: Request, res: Response): Promise<void> => {
   const { email } = (req.body as ForgotPasswordInput);
-  await initiatePasswordReset(email);
+  const result = await initiatePasswordReset(email, undefined, { ip: req.ip });
   // Generic response: identical whether or not the account exists, and it
-  // never contains the raw reset token. The token is delivered by email only.
+  // never contains the raw OTP. The 6-digit code is delivered by email only.
   sendSuccess(res, {
-    message: 'If an account with this email exists, a reset link has been sent.',
+    message: 'If an account with this email exists, a 6-digit verification code has been sent.',
+    cooldownSeconds: result.cooldownSeconds,
+  });
+};
+
+export const verifyResetOtpController = async (req: Request, res: Response): Promise<void> => {
+  const { email, otp } = (req.body as VerifyResetOtpInput);
+  const result = await verifyPasswordResetOtp(email, otp);
+  sendSuccess(res, {
+    verified: true,
+    resetSessionToken: result.resetSessionToken,
+    expiresInSeconds: result.expiresInSeconds,
   });
 };
 
 export const resetPasswordController = async (req: Request, res: Response): Promise<void> => {
-  const { token, password } = (req.body as ResetPasswordInput);
-  await completePasswordReset(token, password);
+  const { token, resetSessionToken, email, otp, password } = (req.body as ResetPasswordInput);
+  if (token && !resetSessionToken && !otp) {
+    await completePasswordReset(token, password);
+  } else {
+    await completePasswordResetWithOtp({ email, otp, resetSessionToken, password });
+  }
   sendSuccess(res, { message: 'Password updated successfully. You may now sign in.' });
 };

@@ -25,7 +25,7 @@ export const EmergencyMode = ({
   const progressPercent = Math.min(100, Math.max(0, (stepNumber / totalSteps) * 100));
 
   return (
-    <div className={`min-h-screen bg-[#070709] text-zinc-100 flex flex-col font-sans antialiased selection:bg-rose-500/30 selection:text-white relative ${className}`}>
+    <div className={`min-h-[100svh] overflow-x-clip bg-[#070709] text-zinc-100 flex flex-col font-sans antialiased selection:bg-rose-500/30 selection:text-white relative ${className}`}>
       {/* Background SVG Noise Grain Overlay & Soft Radial Glow */}
       <div
         className="pointer-events-none fixed inset-0 opacity-[0.025] z-0"
@@ -33,13 +33,13 @@ export const EmergencyMode = ({
           backgroundImage: `url("data:image/svg+xml,%3Csvg viewBox='0 0 200 200' xmlns='http://www.w3.org/2000/svg'%3E%3Cfilter id='noiseFilter'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.8' numOctaves='3' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23noiseFilter)'/%3E%3C/svg%3E")`,
         }}
       />
-      <div className="pointer-events-none fixed top-0 left-1/2 -translate-x-1/2 w-[800px] h-[350px] bg-rose-600/10 blur-[140px] rounded-full z-0" />
+      <div className="pointer-events-none fixed top-0 left-1/2 -translate-x-1/2 w-[min(800px,100vw)] h-[350px] bg-rose-600/10 blur-[140px] rounded-full z-0" />
 
       {/* ─── 1. TOP STEPPER BAR & EMERGENCY CONTROLS ─────────────────────── */}
       <header
         role="banner"
         aria-label="Emergency help header"
-        className="sticky top-0 z-40 bg-zinc-950/70 border-b border-white/10 backdrop-blur-md px-4 sm:px-8 py-4 shadow-2xl"
+        className="sticky top-0 z-40 bg-zinc-950/70 border-b border-white/10 backdrop-blur-md px-4 sm:px-8 pt-[calc(1rem+env(safe-area-inset-top))] pb-4 shadow-2xl"
       >
         <div className="max-w-4xl mx-auto flex items-center justify-between gap-4">
           {/* Left: Exit Action & Emergency Mode Indicator */}
@@ -48,7 +48,7 @@ export const EmergencyMode = ({
               type="button"
               onClick={onExit}
               aria-label="Leave emergency help"
-              className="inline-flex items-center gap-1.5 text-xs font-medium text-zinc-400 hover:text-white bg-white/[0.04] hover:bg-white/[0.08] border border-white/10 px-3 py-1.5 rounded-xl transition-all cursor-pointer"
+              className="inline-flex min-h-12 items-center gap-1.5 text-xs font-medium text-zinc-400 hover:text-white bg-white/[0.04] hover:bg-white/[0.08] border border-white/10 px-3 rounded-xl transition-all cursor-pointer"
             >
               <X className="w-3.5 h-3.5" aria-hidden="true" />
               <span>Exit</span>
@@ -85,7 +85,7 @@ export const EmergencyMode = ({
               type="button"
               onClick={handleCallEmergencyServices}
               aria-label="Call emergency services on 112"
-              className="inline-flex items-center gap-2 bg-rose-500/20 text-rose-300 border border-rose-500/40 hover:bg-rose-600 hover:text-white transition-all shadow-lg shadow-rose-950/40 font-mono text-xs font-bold px-4 py-2 rounded-xl cursor-pointer"
+              className="inline-flex min-h-12 items-center gap-2 bg-rose-500/20 text-rose-300 border border-rose-500/40 hover:bg-rose-600 hover:text-white transition-all shadow-lg shadow-rose-950/40 font-mono text-xs font-bold px-4 rounded-xl cursor-pointer"
             >
               <Phone className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
               <span>Call 112</span>
@@ -109,12 +109,12 @@ export const EmergencyMode = ({
       </header>
 
       {/* Main Focused Workflow Area */}
-      <main className="flex-1 max-w-4xl w-full mx-auto p-4 sm:p-6 lg:p-8 flex flex-col relative z-10">
+      <main className="flex-1 max-w-4xl w-full mx-auto p-4 sm:p-6 lg:p-8 pb-[calc(1rem+env(safe-area-inset-bottom))] flex flex-col relative z-10">
         {children}
       </main>
 
       {/* Persistent Medical Notice Footer */}
-      <footer className="py-3.5 px-4 border-t border-white/10 bg-zinc-950/80 text-[11px] text-zinc-500 text-center relative z-10 backdrop-blur-md">
+      <footer className="pt-3.5 pb-[calc(0.875rem+env(safe-area-inset-bottom))] px-4 border-t border-white/10 bg-zinc-950/80 text-[11px] text-zinc-500 text-center relative z-10 backdrop-blur-md">
         <div className="max-w-4xl mx-auto flex items-center justify-center gap-2">
           <ShieldAlert className="w-3.5 h-3.5 text-zinc-400 shrink-0" aria-hidden="true" />
           <span>

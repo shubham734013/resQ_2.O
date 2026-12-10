@@ -251,6 +251,7 @@ export const runE2EVerification = async () => {
         location: `Confirmed test pickup (${testRunId})`,
         latitude: 26.8529,
         longitude: 75.8055,
+        isForSomeoneElse: false,
       },
       idempotencyKey,
     );

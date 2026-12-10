@@ -5,6 +5,7 @@ import {
   LayoutDashboard,
   Bell,
   User,
+  Settings,
   LogOut,
   ChevronRight,
   Menu,
@@ -12,7 +13,6 @@ import {
   Radio,
   MapPin,
   History,
-  FileText,
   MessageSquare,
   AlertTriangle,
   ChevronLeft,
@@ -21,11 +21,19 @@ import {
   Clock,
   ArrowRight,
   Siren,
+  ClipboardCheck,
+  Truck,
+  FileBadge2,
+  BarChart3,
+  AlertOctagon,
 } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { ambulanceDriverApi } from '../services/ambulanceDriverApi';
 import { useLocationState } from '../hooks/useLocationState';
+import { useDriverSocket } from '../hooks/useDriverSocket';
+import { useReliableDriverGps } from '../hooks/useReliableDriverGps';
+import { MobileBottomNav } from '../components/mobile/MobileBottomNav';
 import { ROUTES } from '../routes/routePaths';
 
 const driverNavItems = [
@@ -33,9 +41,15 @@ const driverNavItems = [
   { label: 'Current Request', path: ROUTES.DRIVER.NAVIGATION('active'), icon: AlertTriangle },
   { label: 'Open Requests', path: ROUTES.DRIVER.ASSIGNMENTS, icon: Radio },
   { label: 'My Trips', path: ROUTES.DRIVER.TRIPS, icon: History },
-  { label: 'Documents', path: ROUTES.DRIVER.PROFILE, icon: FileText },
+  { label: 'Inspection', path: ROUTES.DRIVER.INSPECTION, icon: ClipboardCheck },
+  { label: 'Ambulance', path: ROUTES.DRIVER.AMBULANCE, icon: Truck },
+  { label: 'Shifts & Breaks', path: ROUTES.DRIVER.SHIFTS, icon: Clock },
+  { label: 'SOS & Incidents', path: ROUTES.DRIVER.INCIDENTS, icon: AlertOctagon },
+  { label: 'Documents', path: ROUTES.DRIVER.DOCUMENTS, icon: FileBadge2 },
+  { label: 'Analytics', path: ROUTES.DRIVER.ANALYTICS, icon: BarChart3 },
   { label: 'Messages', path: ROUTES.DRIVER.NOTIFICATIONS, icon: MessageSquare },
-  { label: 'Settings', path: ROUTES.DRIVER.SETTINGS, icon: User },
+  { label: 'Profile', path: ROUTES.DRIVER.PROFILE, icon: User },
+  { label: 'Settings', path: ROUTES.DRIVER.SETTINGS, icon: Settings },
 ];
 
 export const DriverLayout = () => {
@@ -54,14 +68,20 @@ export const DriverLayout = () => {
   const driverStatus = useQuery({
     queryKey: ['ambulance-driver', 'status'],
     queryFn: ambulanceDriverApi.getStatus,
-    refetchInterval: 5000,
+    refetchInterval: 10000,
   });
+
+  const driverSocket = useDriverSocket(driverProfile.data?.id, driverStatus.data?.activeTrip?.id);
+  const reliableGps = useReliableDriverGps(
+    driverStatus.data?.status === 'ONLINE' || driverStatus.data?.status === 'BUSY',
+  );
+  void reliableGps;
 
   const qc = useQueryClient();
   const offers = useQuery({
     queryKey: ['ambulance-driver', 'dispatch-offers'],
     queryFn: ambulanceDriverApi.getDispatchOffers,
-    refetchInterval: 2000,
+    refetchInterval: driverSocket.connected ? 15000 : 3000,
     refetchOnWindowFocus: true,
   });
 
@@ -127,12 +147,12 @@ export const DriverLayout = () => {
 
   const isRoleMismatch = user?.role && user.role !== 'AMBULANCE_DRIVER';
 
-  const driverName = driverProfile.data?.fullName || user?.name || 'Rajesh Sharma';
+  const driverName = driverProfile.data?.fullName || user?.name || '—';
   const isOnDuty = driverStatus.data?.isOnDuty ?? false;
   const vehicle =
     user?.assignedAmbulanceVehicleNumber ||
     driverStatus.data?.assignedAmbulance?.registrationNumber ||
-    'RJ-14-EA-1001';
+    'Unassigned';
 
   const currentItem = driverNavItems.find((item) =>
     item.path === ROUTES.DRIVER.DASHBOARD
@@ -225,7 +245,7 @@ export const DriverLayout = () => {
                 <span className={`h-1.5 w-1.5 rounded-full ${isOnDuty ? 'bg-emerald-400 animate-pulse' : 'bg-zinc-500'}`} />
                 <span>{isOnDuty ? 'On duty' : 'Off duty'}</span>
               </span>
-              <span className="text-[10px] font-mono text-zinc-400">Jaipur Dispatch</span>
+              <span className="text-[10px] font-mono text-zinc-400">{driverProfile.data?.city || 'Dispatch'}</span>
             </div>
 
             <p className="truncate text-xs font-bold text-white leading-snug">{driverName}</p>
@@ -345,7 +365,9 @@ export const DriverLayout = () => {
                 aria-label="Notifications"
               >
                 <Bell className="h-4.5 w-4.5" />
-                <span className="absolute top-1.5 right-1.5 h-2 w-2 rounded-full bg-rose-500 shadow-sm shadow-rose-500" />
+                {(offers.data?.length ?? 0) > 0 && (
+                  <span className="absolute top-1.5 right-1.5 h-2 w-2 rounded-full bg-rose-500 shadow-sm shadow-rose-500" />
+                )}
               </NavLink>
 
               {/* Logout Button */}
@@ -392,7 +414,7 @@ export const DriverLayout = () => {
               <AlertTriangle className="h-4 w-4 text-amber-400 shrink-0" />
               <span>
                 <strong>Session Role Warning:</strong> Your browser session is authenticated as <code>{user?.role}</code>.
-                Browser tabs share cookies. To test the Driver portal simultaneously, please open an <strong>Incognito / Private Window</strong> and sign in as <code>demo.driver@resq.local</code>.
+                Browser tabs share cookies. To test the Driver portal simultaneously, please open an <strong>Incognito / Private Window</strong> and sign in with your driver account.
               </span>
             </div>
             <button
@@ -515,9 +537,22 @@ export const DriverLayout = () => {
         )}
 
         {/* View Content */}
-        <main className="flex-1 flex flex-col">
+        <main className={`flex-1 flex flex-col ${location.pathname.startsWith('/driver/navigation') ? '' : 'pb-24 lg:pb-0'}`}>
           <Outlet context={context} />
         </main>
+
+        {!location.pathname.startsWith('/driver/navigation') && (
+          <MobileBottomNav
+            ariaLabel="Driver mobile navigation"
+            items={[
+              { label: 'Home', path: ROUTES.DRIVER.DASHBOARD, icon: LayoutDashboard },
+              { label: 'Dispatch', path: ROUTES.DRIVER.ASSIGNMENTS, icon: Radio, badgeCount: offers.data?.length ?? 0 },
+              { label: 'Trip', path: ROUTES.DRIVER.NAVIGATION('active'), icon: Navigation },
+              { label: 'Alerts', path: ROUTES.DRIVER.NOTIFICATIONS, icon: Bell },
+              { label: 'Profile', path: ROUTES.DRIVER.PROFILE, icon: User },
+            ]}
+          />
+        )}
       </div>
     </div>
   );

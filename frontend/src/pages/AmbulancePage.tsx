@@ -16,6 +16,9 @@ import {
   Compass,
   KeyRound,
   ShieldAlert,
+  ChevronDown,
+  ChevronUp,
+  Loader2,
 } from 'lucide-react';
 import { useLocation, useNavigate, useOutletContext } from 'react-router-dom';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
@@ -27,8 +30,10 @@ import { ambulanceDriverApi } from '../services/ambulanceDriverApi';
 import { useAmbulanceRoute } from '../hooks/useAmbulanceRoute';
 import { trackingApi, trackingRouteOption } from '../services/trackingApi';
 import { useLocationState } from '../hooks/useLocationState';
+import { usePickupAddress } from '../hooks/usePickupAddress';
 import type { UserLocation } from '../types/facility';
 import type { RouteOptionItem } from '../types/route';
+import type { TripStatus } from '../types/ambulanceOperations';
 
 interface LayoutContext {
   currentLocation: UserLocation;
@@ -47,32 +52,66 @@ const JAIPUR_DEMO_BASE = {
 const isWithinDemoArea = (lat: number, lng: number) =>
   Math.abs(lat - JAIPUR_DEMO_BASE.latitude) < 0.9 && Math.abs(lng - JAIPUR_DEMO_BASE.longitude) < 0.9;
 
+const tripStatusLabel = (status: TripStatus) => {
+  const labels: Record<TripStatus, string> = {
+    ASSIGNED: 'Assigned',
+    ACCEPTED: 'Accepted',
+    TO_PICKUP: 'En route to patient',
+    AT_PICKUP: 'At pickup',
+    PATIENT_ONBOARD: 'Patient on board',
+    TO_HOSPITAL: 'En route to hospital',
+    AT_HOSPITAL: 'At hospital',
+    COMPLETED: 'Completed',
+    CANCELLED: 'Cancelled',
+  };
+  return labels[status];
+};
+
+const formatTripDateTime = (value?: string | null) => {
+  if (!value) return 'Not recorded';
+  const date = new Date(value);
+  return Number.isNaN(date.getTime()) ? 'Not recorded' : date.toLocaleString();
+};
+
+const formatTripCoordinates = (latitude: number | null, longitude: number | null) =>
+  typeof latitude === 'number' && typeof longitude === 'number'
+    ? `${latitude.toFixed(5)}, ${longitude.toFixed(5)}`
+    : 'Coordinates unavailable';
+
 type CoordinatesFix = {
   coords: { latitude: number; longitude: number; accuracy: number };
   timestamp: number;
 };
 
 const getCurrentGpsFix = (): Promise<CoordinatesFix> =>
-  new Promise<CoordinatesFix>((resolve) => {
+  new Promise<CoordinatesFix>((resolve, reject) => {
     if (typeof navigator === 'undefined' || !navigator.geolocation) {
-      resolve({ coords: JAIPUR_DEMO_BASE, timestamp: Date.now() });
+      if (!import.meta.env.PROD) {
+        resolve({ coords: JAIPUR_DEMO_BASE, timestamp: Date.now() });
+      } else {
+        reject(new Error('Device geolocation is unavailable in production.'));
+      }
       return;
     }
     navigator.geolocation.getCurrentPosition(
       (pos) => {
         const lat = pos.coords.latitude;
         const lng = pos.coords.longitude;
-        if (isWithinDemoArea(lat, lng)) {
-          resolve({
-            coords: { latitude: lat, longitude: lng, accuracy: pos.coords.accuracy || 10 },
-            timestamp: pos.timestamp || Date.now(),
-          });
-        } else {
+        if (!import.meta.env.PROD && !isWithinDemoArea(lat, lng)) {
           resolve({ coords: JAIPUR_DEMO_BASE, timestamp: Date.now() });
+          return;
         }
+        resolve({
+          coords: { latitude: lat, longitude: lng, accuracy: pos.coords.accuracy || 10 },
+          timestamp: pos.timestamp || Date.now(),
+        });
       },
-      () => {
-        resolve({ coords: JAIPUR_DEMO_BASE, timestamp: Date.now() });
+      (err) => {
+        if (!import.meta.env.PROD) {
+          resolve({ coords: JAIPUR_DEMO_BASE, timestamp: Date.now() });
+        } else {
+          reject(err);
+        }
       },
       { enableHighAccuracy: true, maximumAge: 0, timeout: 6000 }
     );
@@ -108,6 +147,7 @@ const DispatchCountdownCard = ({
   const secondsLeft = now === 0 ? 25 : Math.max(0, Math.ceil((new Date(offer.deadlineAt).getTime() - now) / 1000));
   const progressPercent = Math.max(0, Math.min(100, (secondsLeft / 25) * 100));
   const request = offer.request;
+  const pickupAddress = usePickupAddress(request?.pickup ?? null);
   const hospital = offer.hospital;
   const expired = secondsLeft <= 0;
 
@@ -171,10 +211,7 @@ const DispatchCountdownCard = ({
               <MapPin className="h-3.5 w-3.5 text-rose-400" />
               Patient pickup location
             </p>
-            <p className="font-medium text-zinc-100 text-sm mt-1">{request?.pickup.label || 'Emergency location'}</p>
-            <p className="mt-1 font-mono text-xs text-zinc-400">
-              {request?.pickup.latitude.toFixed(5)}, {request?.pickup.longitude.toFixed(5)}
-            </p>
+            <p className="font-medium text-zinc-100 text-sm mt-1">{pickupAddress.address}</p>
           </div>
 
           {/* Destination Hospital */}
@@ -287,7 +324,24 @@ export const AmbulancePage = ({ mode }: AmbulancePageProps = {}) => {
     refetchInterval: 2000,
     refetchOnWindowFocus: true,
   });
-  const trips = useQuery({ queryKey: ['ambulance-driver', 'trips'], queryFn: () => ambulanceDriverApi.getTrips({ limit: 20 }) });
+  const trips = useQuery({
+    queryKey: ['ambulance-driver', 'trips'],
+    queryFn: () => ambulanceDriverApi.getTrips({ limit: 20 }),
+    refetchInterval: 5000,
+    refetchOnWindowFocus: true,
+  });
+  const [expandedTripId, setExpandedTripId] = useState<string | null>(null);
+  const tripDetails = useQuery({
+    queryKey: ['ambulance-driver', 'trip-details', expandedTripId],
+    queryFn: async () => {
+      const [tracking, record] = await Promise.all([
+        trackingApi.getTrip(expandedTripId!),
+        ambulanceDriverApi.getTrip(expandedTripId!),
+      ]);
+      return { tracking, record };
+    },
+    enabled: routeMode === 'trips' && Boolean(expandedTripId),
+  });
   const activeTrip = useMemo(
     () => trips.data?.items.find((t) => !['COMPLETED', 'CANCELLED'].includes(t.status)) ?? null,
     [trips.data?.items]
@@ -308,6 +362,8 @@ export const AmbulancePage = ({ mode }: AmbulancePageProps = {}) => {
     queryKey: ['ambulance-driver', 'request', activeTrip?.emergencyRequestId],
     queryFn: () => ambulanceDriverApi.getRequest(activeTrip!.emergencyRequestId),
     enabled: Boolean(activeTrip?.emergencyRequestId),
+    refetchInterval: activeTrip ? 5000 : false,
+    refetchOnWindowFocus: true,
   });
 
   const incoming =
@@ -315,7 +371,13 @@ export const AmbulancePage = ({ mode }: AmbulancePageProps = {}) => {
     requests.data?.items[0] ??
     null;
   const incomingOffer = offers.data?.[0] ?? null;
-  const selectedRequest = routeMode === 'request' ? incoming : activeRequest.data ?? incoming;
+  const selectedRequest = routeMode === 'request' ? incoming : activeTrip ? activeRequest.data ?? null : incoming;
+  const selectedPickupAddress = usePickupAddress(selectedRequest ? {
+    latitude: selectedRequest.latitude ?? null,
+    longitude: selectedRequest.longitude ?? null,
+    label: selectedRequest.location,
+  } : null);
+  const tripPickupAddress = usePickupAddress(tripDetails.data?.tracking.pickup);
   const destination = useMemo(
     () =>
       selectedRequest && typeof selectedRequest.latitude === 'number' && typeof selectedRequest.longitude === 'number'
@@ -330,18 +392,28 @@ export const AmbulancePage = ({ mode }: AmbulancePageProps = {}) => {
   const routeDestination = useMemo(
     () =>
       toHospital
-        ? typeof hospitalLat === 'number' && typeof hospitalLng === 'number'
+        ? typeof hospitalLat === 'number' && Number.isFinite(hospitalLat) && typeof hospitalLng === 'number' && Number.isFinite(hospitalLng)
           ? { latitude: hospitalLat, longitude: hospitalLng }
-          : destination
+          : null
         : destination,
     [toHospital, hospitalLat, hospitalLng, destination]
   );
-  const route = useAmbulanceRoute(origin, destination, !activeTrip);
+  const route = useAmbulanceRoute(origin, routeDestination, Boolean(routeDestination && (!activeTrip || !status.data?.location?.coordinatesAreLive)));
   const liveRoute = useQuery({
-    queryKey: ['ambulance-driver', 'live-route', activeTrip?.id, toHospital ? 'HOSPITAL' : 'PICKUP', origin?.latitude.toFixed(3), origin?.longitude.toFixed(3)],
+    queryKey: [
+      'ambulance-driver',
+      'live-route',
+      activeTrip?.id,
+      toHospital ? 'HOSPITAL' : 'PICKUP',
+      origin?.latitude.toFixed(4),
+      origin?.longitude.toFixed(4),
+      routeDestination?.latitude.toFixed(5),
+      routeDestination?.longitude.toFixed(5),
+    ],
     queryFn: () => trackingApi.getRoute(activeTrip!.id),
     enabled: Boolean(activeTrip && routeDestination && status.data?.location?.coordinatesAreLive && !['AT_HOSPITAL', 'COMPLETED', 'CANCELLED'].includes(activeTrip.status)),
     staleTime: 18000,
+    placeholderData: (previousData) => previousData,
     refetchInterval:
       activeTrip && routeDestination && status.data?.location?.coordinatesAreLive && !['AT_HOSPITAL', 'COMPLETED', 'CANCELLED'].includes(activeTrip.status)
         ? 20000
@@ -349,11 +421,11 @@ export const AmbulancePage = ({ mode }: AmbulancePageProps = {}) => {
     retry: 1,
   });
   const routeItem = activeTrip
-    ? activeTrip.status === 'AT_HOSPITAL' || liveRoute.isError
+    ? activeTrip.status === 'AT_HOSPITAL'
       ? null
       : liveRoute.data?.routes[0]
       ? trackingRouteOption(liveRoute.data.routes[0])
-      : null
+      : route.routes[0] ?? null
     : route.routes[0] ?? null;
 
   const mapMarkers = useMemo(() => {
@@ -455,7 +527,13 @@ export const AmbulancePage = ({ mode }: AmbulancePageProps = {}) => {
       };
 
       if (typeof navigator === 'undefined' || !navigator.geolocation) {
-        sendCoords(JAIPUR_DEMO_BASE, Date.now());
+        if (!import.meta.env.PROD) {
+          sendCoords(JAIPUR_DEMO_BASE, Date.now());
+        } else {
+          setLocationError('Device geolocation is unavailable.');
+          setLocationHealth('ERROR');
+          locationRequestInFlightRef.current = false;
+        }
         return;
       }
 
@@ -468,18 +546,25 @@ export const AmbulancePage = ({ mode }: AmbulancePageProps = {}) => {
           setGpsPermissionDenied(false);
           const lat = position.coords.latitude;
           const lng = position.coords.longitude;
-          if (isWithinDemoArea(lat, lng)) {
-            sendCoords({ latitude: lat, longitude: lng, accuracy: position.coords.accuracy || 10 }, position.timestamp || Date.now());
-          } else {
+          if (!import.meta.env.PROD && !isWithinDemoArea(lat, lng)) {
             sendCoords(JAIPUR_DEMO_BASE, Date.now());
+          } else {
+            sendCoords({ latitude: lat, longitude: lng, accuracy: position.coords.accuracy || 10 }, position.timestamp || Date.now());
           }
         },
-        () => {
+        (err) => {
           if (disposed) {
             locationRequestInFlightRef.current = false;
             return;
           }
-          sendCoords(JAIPUR_DEMO_BASE, Date.now());
+          if (!import.meta.env.PROD) {
+            sendCoords(JAIPUR_DEMO_BASE, Date.now());
+          } else {
+            if (err.code === err.PERMISSION_DENIED) setGpsPermissionDenied(true);
+            setLocationError(err.message || 'Location permission is required.');
+            setLocationHealth('ERROR');
+            locationRequestInFlightRef.current = false;
+          }
         },
         { enableHighAccuracy: true, maximumAge: 0, timeout: 6000 }
       );
@@ -528,9 +613,18 @@ export const AmbulancePage = ({ mode }: AmbulancePageProps = {}) => {
       const body = typeof payload === 'string' ? undefined : { otp: payload.otp, overrideReason: payload.overrideReason };
       return ambulanceDriverApi.patientPickedUp(tripId, body);
     },
-    onSuccess: async () => {
-      await invalidate();
-      navigate(`${basePrefix}/navigation`);
+    onSuccess: (updatedTrip) => {
+      qc.setQueryData<Awaited<ReturnType<typeof ambulanceDriverApi.getTrips>>>(
+        ['ambulance-driver', 'trips'],
+        (current) => current
+          ? {
+              ...current,
+              items: current.items.map((trip) => trip.id === updatedTrip.id ? updatedTrip : trip),
+            }
+          : current,
+      );
+      navigate(`${basePrefix}/navigation`, { replace: true });
+      void invalidate();
     },
     onError: (err: unknown) => {
       setPickupVerificationError(err instanceof Error ? err.message : 'Could not check the pickup code.');
@@ -578,9 +672,6 @@ export const AmbulancePage = ({ mode }: AmbulancePageProps = {}) => {
                 <Radio className="h-7 w-7 animate-pulse" />
               </div>
               <h1 className="text-2xl font-light text-zinc-100 tracking-tight">No new offers</h1>
-              <p className="text-sm text-zinc-400 max-w-md mx-auto">
-                New emergency offers show here as they come in. Stay on duty to get them.
-              </p>
               <div className="pt-2">
                 <button
                   type="button"
@@ -603,86 +694,10 @@ export const AmbulancePage = ({ mode }: AmbulancePageProps = {}) => {
     );
   }
 
-  /* ── 2. Waiting for Route Navigation Mode ────────────────────────────── */
-  if (routeMode === 'navigation' && activeTrip && routeDestination && !routeItem) {
-    return (
-      <AmbulanceLayout>
-        <div className="mx-auto w-full max-w-2xl space-y-5 px-4 py-12 font-sans">
-          <div className="bg-white/[0.02] backdrop-blur-xl border border-white/10 rounded-3xl p-8 sm:p-10 shadow-xl space-y-4">
-            <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-rose-500/10 border border-rose-500/20 text-rose-300 text-xs font-mono">
-              <Compass className="h-3.5 w-3.5 animate-spin" />
-              <span>Finding a route</span>
-            </div>
-            <h1 className="text-2xl font-light text-zinc-100 tracking-tight">
-              {activeTrip.status === 'AT_HOSPITAL'
-                ? 'Patient reached the hospital'
-                : toHospital
-                ? 'Finding a route to the hospital…'
-                : 'Finding a route to the patient…'}
-            </h1>
-            <p role="status" className="text-sm text-zinc-400 leading-relaxed">
-              {activeTrip.status === 'AT_HOSPITAL'
-                ? 'The patient reached the hospital emergency area. Finish the trip in Trip actions.'
-                : status.data?.location?.freshness !== 'FRESH'
-                ? 'Waiting for your live location. We will not use an old location for directions.'
-                : liveRoute.isError
-                ? 'We cannot find directions right now. Try again below.'
-                : 'Finding directions…'}
-            </p>
-            <div className="flex flex-wrap gap-3 pt-2">
-              <button
-                type="button"
-                onClick={() => void liveRoute.refetch()}
-                disabled={activeTrip.status === 'AT_HOSPITAL' || liveRoute.isFetching || !status.data?.location?.coordinatesAreLive}
-                className="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-gradient-to-r from-rose-600 to-rose-500 text-white text-xs font-semibold shadow-lg shadow-rose-950/50 hover:scale-[1.02] active:scale-[0.98] transition cursor-pointer disabled:opacity-50"
-              >
-                <RefreshCw className="h-4 w-4" />
-                <span>Try again</span>
-              </button>
-              <button
-                type="button"
-                onClick={() => navigate('/driver/trips')}
-                className="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl border border-white/10 bg-white/[0.04] hover:bg-white/[0.08] text-zinc-300 text-xs font-semibold transition cursor-pointer"
-              >
-                <span>Trip actions</span>
-              </button>
-            </div>
-          </div>
-        </div>
-      </AmbulanceLayout>
-    );
-  }
-
-  /* ── 3. Active Turn-by-Turn Navigation Mode ──────────────────────────── */
-  if (routeMode === 'navigation' && activeTrip && routeItem && routeDestination) {
-    return (
-      <AmbulanceLayout>
-        <NavigationPanel
-          title={toHospital ? 'Going to hospital' : 'Going to patient'}
-          destinationName={toHospital ? activeRequest.data?.hospitalName ?? 'Hospital' : selectedRequest?.location ?? 'Patient pickup'}
-          destinationAddress={
-            toHospital
-              ? activeRequest.data?.hospitalName
-                ? `${activeRequest.data.hospitalName} emergency area`
-                : 'Hospital emergency area'
-              : selectedRequest?.location ?? 'Pickup location'
-          }
-          destinationCoordinates={routeDestination}
-          navigation={navigationFor(routeItem)}
-          userLocation={currentLocation}
-          route={routeItem}
-          onAction={() => (toHospital ? hospital.mutate(activeTrip.id) : pickup.mutate(activeTrip.id))}
-          actionLabel={toHospital ? 'At the hospital' : 'At pickup'}
-          actionPending={toHospital ? hospital.isPending : pickup.isPending}
-          actionError={actionError}
-          onCall={profile.data?.phone ? () => window.location.assign('tel:' + profile.data.phone) : undefined}
-        />
-      </AmbulanceLayout>
-    );
-  }
-
-  /* ── 4. Patient Arrival Confirmation Mode ────────────────────────────── */
-  if (routeMode === 'trips' && activeTrip?.status === 'AT_PICKUP') {
+  /* ── 2. Patient Arrival Confirmation (OTP) Mode ──────────────────────── */
+  if ((routeMode === 'trips' || routeMode === 'navigation') && activeTrip?.status === 'AT_PICKUP') {
+    const patientName = activeRequest.data?.patientName ?? selectedRequest?.patientName;
+    const patientPhone = activeRequest.data?.patientPhone ?? selectedRequest?.patientPhone;
     return (
       <AmbulanceLayout>
         <div className="mx-auto w-full max-w-2xl px-4 py-12 font-sans">
@@ -693,9 +708,28 @@ export const AmbulancePage = ({ mode }: AmbulancePageProps = {}) => {
             <div>
               <h1 className="text-2xl md:text-3xl font-light text-zinc-100 tracking-tight">At the pickup location</h1>
               <p className="text-sm text-zinc-400 mt-1.5">
-                Use the patient's 6-digit code to confirm they are in the ambulance. If they cannot share the code, you may use the emergency override.
+                Use the patient&apos;s 6-digit code to confirm they are in the ambulance. Once verified, navigation automatically switches to the hospital.
               </p>
             </div>
+
+            {(patientName || patientPhone) && (
+              <div className="rounded-2xl border border-emerald-500/25 bg-emerald-500/[0.06] p-4 flex items-center justify-between gap-3">
+                <div>
+                  <p className="text-[10px] font-mono uppercase tracking-wider text-emerald-300 font-bold">Patient Details</p>
+                  <p className="text-sm font-bold text-white mt-0.5">{patientName || 'Emergency Patient'}</p>
+                  {patientPhone && <p className="text-xs font-mono text-zinc-300 mt-0.5">{patientPhone}</p>}
+                </div>
+                {patientPhone && (
+                  <a
+                    href={`tel:${patientPhone.replace(/[^0-9+]/g, '')}`}
+                    className="inline-flex items-center gap-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 px-3.5 py-2 text-xs font-bold text-white shadow-lg transition shrink-0"
+                  >
+                    <Phone className="h-3.5 w-3.5" />
+                    <span>Call Patient</span>
+                  </a>
+                )}
+              </div>
+            )}
 
             {pickupVerificationError && (
               <div role="alert" className="p-4 rounded-2xl border border-rose-500/40 bg-rose-500/10 text-rose-200 text-xs flex items-start gap-2.5">
@@ -819,8 +853,134 @@ export const AmbulancePage = ({ mode }: AmbulancePageProps = {}) => {
     );
   }
 
+  /* ── 3. Active Turn-by-Turn Navigation Mode ──────────────────────────── */
+  if (routeMode === 'navigation' && activeTrip && !activeRequest.data && activeRequest.isPending) {
+    return (
+      <AmbulanceLayout>
+        <div className="mx-auto flex w-full max-w-2xl items-center gap-3 px-4 py-12 text-sm text-zinc-300">
+          <RefreshCw className="h-4 w-4 animate-spin text-rose-400" />
+          <span>Loading the assigned patient pickup location…</span>
+        </div>
+      </AmbulanceLayout>
+    );
+  }
+
+  if (routeMode === 'navigation' && activeTrip && !activeRequest.data && activeRequest.isError) {
+    return (
+      <AmbulanceLayout>
+        <div className="mx-auto w-full max-w-2xl space-y-4 px-4 py-12">
+          <p role="alert" className="text-sm text-rose-200">Could not load the assigned patient pickup location.</p>
+          <button
+            type="button"
+            onClick={() => void activeRequest.refetch()}
+            className="rounded-xl border border-white/10 bg-white/[0.04] px-4 py-2 text-xs font-semibold text-zinc-200 hover:bg-white/[0.08]"
+          >
+            Try again
+          </button>
+        </div>
+      </AmbulanceLayout>
+    );
+  }
+
+  if (routeMode === 'navigation' && activeTrip && activeRequest.data && !routeDestination) {
+    return (
+      <AmbulanceLayout>
+        <div className="mx-auto w-full max-w-2xl px-4 py-12">
+          <p role="alert" className="text-sm text-rose-200">
+            {toHospital ? 'Hospital destination coordinates are unavailable.' : 'Patient pickup coordinates are unavailable.'}
+          </p>
+        </div>
+      </AmbulanceLayout>
+    );
+  }
+
+  if (routeMode === 'navigation' && activeTrip && routeItem && routeDestination) {
+    const patientName = activeRequest.data?.patientName ?? selectedRequest?.patientName;
+    const patientPhone = activeRequest.data?.patientPhone ?? selectedRequest?.patientPhone;
+    const isForSomeoneElse = activeRequest.data?.isForSomeoneElse ?? selectedRequest?.isForSomeoneElse;
+    return (
+      <AmbulanceLayout>
+        <NavigationPanel
+          title={toHospital ? 'Going to hospital' : 'Going to patient'}
+          tripStatus={tripStatusLabel(activeTrip.status)}
+          destinationName={toHospital ? activeRequest.data?.hospitalName ?? 'Hospital' : selectedPickupAddress.address}
+          destinationAddress={
+            toHospital
+              ? activeRequest.data?.hospitalName
+                ? `${activeRequest.data.hospitalName} emergency area`
+                : 'Hospital emergency area'
+              : selectedPickupAddress.address
+          }
+          destinationCoordinates={routeDestination}
+          navigation={navigationFor(routeItem)}
+          userLocation={currentLocation}
+          route={routeItem}
+          onAction={() => (toHospital ? hospital.mutate(activeTrip.id) : pickup.mutate(activeTrip.id))}
+          actionLabel={toHospital ? 'At the hospital' : 'At pickup'}
+          actionPending={toHospital ? hospital.isPending : pickup.isPending}
+          actionError={actionError}
+          patientName={patientName}
+          patientPhone={patientPhone}
+          isForSomeoneElse={isForSomeoneElse}
+          onCall={patientPhone ? () => window.location.assign('tel:' + patientPhone.replace(/[^0-9+]/g, '')) : undefined}
+        />
+      </AmbulanceLayout>
+    );
+  }
+
+  /* ── 4. Waiting for Route Navigation Mode ────────────────────────────── */
+  if (routeMode === 'navigation' && activeTrip && routeDestination && !routeItem) {
+    return (
+      <AmbulanceLayout>
+        <div className="mx-auto w-full max-w-2xl space-y-5 px-4 py-12 font-sans">
+          <div className="bg-white/[0.02] backdrop-blur-xl border border-white/10 rounded-3xl p-8 sm:p-10 shadow-xl space-y-4">
+            <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-rose-500/10 border border-rose-500/20 text-rose-300 text-xs font-mono">
+              <Compass className="h-3.5 w-3.5 animate-spin" />
+              <span>Finding a route</span>
+            </div>
+            <h1 className="text-2xl font-light text-zinc-100 tracking-tight">
+              {activeTrip.status === 'AT_HOSPITAL'
+                ? 'Patient reached the hospital'
+                : toHospital
+                ? 'Finding a route to the hospital…'
+                : 'Finding a route to the patient…'}
+            </h1>
+            <div
+              aria-live="polite"
+              className="flex items-center justify-between gap-3 rounded-xl border border-rose-500/20 bg-rose-500/[0.06] p-4"
+            >
+              <div>
+                <p className="text-[11px] font-mono uppercase tracking-wider text-zinc-400">Current trip status</p>
+                <p className="mt-1 text-sm font-semibold text-rose-200">{tripStatusLabel(activeTrip.status)}</p>
+              </div>
+              <span className="h-2 w-2 shrink-0 rounded-full bg-rose-400 animate-pulse" aria-hidden="true" />
+            </div>
+            <div className="flex flex-wrap gap-3 pt-2">
+              <button
+                type="button"
+                onClick={() => void liveRoute.refetch()}
+                disabled={activeTrip.status === 'AT_HOSPITAL' || liveRoute.isFetching || !status.data?.location?.coordinatesAreLive}
+                className="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-gradient-to-r from-rose-600 to-rose-500 text-white text-xs font-semibold shadow-lg shadow-rose-950/50 hover:scale-[1.02] active:scale-[0.98] transition cursor-pointer disabled:opacity-50"
+              >
+                <RefreshCw className="h-4 w-4" />
+                <span>Try again</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => navigate('/driver/trips')}
+                className="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl border border-white/10 bg-white/[0.04] hover:bg-white/[0.08] text-zinc-300 text-xs font-semibold transition cursor-pointer"
+              >
+                <span>Trip actions</span>
+              </button>
+            </div>
+          </div>
+        </div>
+      </AmbulanceLayout>
+    );
+  }
+
   /* ── 5. Hospital Arrival Confirmation Mode ───────────────────────────── */
-  if (routeMode === 'trips' && activeTrip?.status === 'AT_HOSPITAL') {
+  if ((routeMode === 'trips' || routeMode === 'navigation') && activeTrip?.status === 'AT_HOSPITAL') {
     return (
       <AmbulanceLayout>
         <div className="mx-auto w-full max-w-2xl px-4 py-12 font-sans">
@@ -830,9 +990,6 @@ export const AmbulancePage = ({ mode }: AmbulancePageProps = {}) => {
             </div>
             <div>
               <h1 className="text-2xl md:text-3xl font-light text-zinc-100 tracking-tight">At the hospital</h1>
-              <p className="text-sm text-zinc-400 mt-1.5">
-                Finish the trip after handing the patient to the hospital care team.
-              </p>
             </div>
             <button
               type="button"
@@ -861,9 +1018,6 @@ export const AmbulancePage = ({ mode }: AmbulancePageProps = {}) => {
               <span>Trip and activity record</span>
             </div>
             <h1 className="text-2xl md:text-3xl font-light text-zinc-100 tracking-tight">Past trips and offers</h1>
-            <p className="text-xs md:text-sm text-zinc-400 mt-1">
-              A record of emergency trips and patient handovers.
-            </p>
           </div>
 
           {/* Dark Glass Panel Container */}
@@ -874,29 +1028,171 @@ export const AmbulancePage = ({ mode }: AmbulancePageProps = {}) => {
               </div>
             ) : (
               <div className="space-y-3">
-                {(trips.data?.items ?? []).map((t) => (
-                  <div
-                    key={t.id}
-                    className="bg-white/[0.03] border border-white/10 rounded-xl p-5 hover:border-white/20 transition-all duration-300 flex flex-col sm:flex-row sm:items-center justify-between gap-4"
-                  >
-                    <div className="space-y-1">
-                      <div className="flex items-center gap-3">
-                        <span className="bg-emerald-500/10 text-emerald-300 border border-emerald-500/20 text-xs px-3 py-1 rounded-full font-mono flex items-center gap-1.5">
-                          <span className="h-1.5 w-1.5 rounded-full bg-emerald-400" />
-                          {t.status === 'COMPLETED' ? 'Done' : t.status === 'CANCELLED' ? 'Cancelled' : t.status === 'AT_PICKUP' ? 'At pickup' : t.status === 'AT_HOSPITAL' ? 'At hospital' : 'In progress'}
-                        </span>
-                        <span className="text-xs font-mono text-zinc-400">{new Date(t.createdAt).toLocaleString()}</span>
-                      </div>
-                      <p className="text-xs font-mono text-zinc-400 pt-1">
-                        Request ID: <span className="text-zinc-200">{t.emergencyRequestId}</span>
-                      </p>
-                    </div>
+                {(trips.data?.items ?? []).map((t) => {
+                  const isExpanded = expandedTripId === t.id;
+                  const detailBundle = isExpanded ? tripDetails.data : undefined;
+                  const details = detailBundle?.tracking;
+                  const tripRecord = detailBundle?.record;
+                  const trip = details?.trip;
+                  const statusLabel = t.status === 'COMPLETED'
+                    ? 'Done'
+                    : t.status === 'CANCELLED'
+                    ? 'Cancelled'
+                    : tripStatusLabel(t.status);
+                  const statusStyle = t.status === 'COMPLETED'
+                    ? 'bg-emerald-500/10 text-emerald-300 border-emerald-500/20'
+                    : t.status === 'CANCELLED'
+                    ? 'bg-zinc-500/10 text-zinc-300 border-zinc-500/20'
+                    : 'bg-rose-500/10 text-rose-300 border-rose-500/20';
 
-                    <div className="flex items-center gap-2">
-                      <span className="text-xs font-mono text-zinc-500">Trip number: {t.id.slice(-8)}</span>
+                  return (
+                    <div
+                      key={t.id}
+                      className="bg-white/[0.03] border border-white/10 rounded-xl p-5 hover:border-white/20 transition-all duration-300"
+                    >
+                      <button
+                        type="button"
+                        aria-expanded={isExpanded}
+                        aria-controls={`trip-details-${t.id}`}
+                        onClick={() => setExpandedTripId(isExpanded ? null : t.id)}
+                        className="flex w-full flex-col sm:flex-row sm:items-center justify-between gap-4 text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-rose-500/70 rounded-lg"
+                      >
+                        <div className="space-y-1">
+                          <div className="flex flex-wrap items-center gap-3">
+                            <span className={`border text-xs px-3 py-1 rounded-full font-mono flex items-center gap-1.5 ${statusStyle}`}>
+                              <span className={`h-1.5 w-1.5 rounded-full ${t.status === 'COMPLETED' ? 'bg-emerald-400' : t.status === 'CANCELLED' ? 'bg-zinc-400' : 'bg-rose-400'}`} />
+                              {statusLabel}
+                            </span>
+                            <span className="text-xs font-mono text-zinc-400">{formatTripDateTime(t.createdAt)}</span>
+                          </div>
+                          <p className="text-xs font-mono text-zinc-400 pt-1">
+                            Request ID: <span className="text-zinc-200">{t.emergencyRequestId}</span>
+                          </p>
+                        </div>
+
+                        <div className="flex items-center justify-between sm:justify-end gap-3">
+                          <span className="text-xs font-mono text-zinc-500">Trip number: {t.id.slice(-8)}</span>
+                          <span className="text-xs text-rose-300">{isExpanded ? 'Hide details' : 'View details'}</span>
+                          {isExpanded ? <ChevronUp className="h-4 w-4 text-zinc-400" /> : <ChevronDown className="h-4 w-4 text-zinc-400" />}
+                        </div>
+                      </button>
+
+                      {isExpanded && (
+                        <div id={`trip-details-${t.id}`} role="region" aria-label={`Details for trip ${t.id.slice(-8)}`} className="mt-5 border-t border-white/10 pt-5">
+                          {tripDetails.isLoading && !details ? (
+                            <div className="flex items-center gap-2 py-4 text-sm text-zinc-400" role="status">
+                              <Loader2 className="h-4 w-4 animate-spin" />
+                              Loading trip details…
+                            </div>
+                          ) : tripDetails.isError && !details ? (
+                            <div className="flex flex-wrap items-center justify-between gap-3 py-3">
+                              <p className="text-sm text-rose-300">Trip details could not be loaded.</p>
+                              <button
+                                type="button"
+                                onClick={() => void tripDetails.refetch()}
+                                className="rounded-lg border border-white/10 bg-white/[0.05] px-3 py-2 text-xs font-semibold text-zinc-200 hover:bg-white/10"
+                              >
+                                Try again
+                              </button>
+                            </div>
+                          ) : details && trip && tripRecord ? (
+                            <div className="space-y-5">
+                              <div className="grid gap-3 sm:grid-cols-2">
+                                <section className="rounded-xl border border-white/10 bg-black/20 p-4">
+                                  <h2 className="text-xs font-bold uppercase tracking-wider text-zinc-300">Emergency request</h2>
+                                  <dl className="mt-3 space-y-2 text-sm">
+                                    <div className="flex justify-between gap-3"><dt className="text-zinc-500">Request code</dt><dd className="text-right text-zinc-200">{details.emergency.requestCode}</dd></div>
+                                    <div className="flex justify-between gap-3"><dt className="text-zinc-500">Situation</dt><dd className="text-right text-zinc-200">{details.emergency.situationType.replace(/_/g, ' ')}</dd></div>
+                                    <div className="flex justify-between gap-3"><dt className="text-zinc-500">Request status</dt><dd className="text-right text-zinc-200">{details.emergency.status.replace(/_/g, ' ')}</dd></div>
+                                    <div className="flex justify-between gap-3"><dt className="text-zinc-500">Reported</dt><dd className="text-right text-zinc-200">{formatTripDateTime(details.emergency.reportedAt)}</dd></div>
+                                    {tripRecord.request.patientName && <div className="flex justify-between gap-3"><dt className="text-zinc-500">Patient</dt><dd className="text-right text-zinc-200">{tripRecord.request.patientName}</dd></div>}
+                                    {typeof tripRecord.request.patientAge === 'number' && <div className="flex justify-between gap-3"><dt className="text-zinc-500">Patient age</dt><dd className="text-right text-zinc-200">{tripRecord.request.patientAge}</dd></div>}
+                                    {tripRecord.request.severity && <div className="flex justify-between gap-3"><dt className="text-zinc-500">Severity</dt><dd className="text-right text-zinc-200">{tripRecord.request.severity}</dd></div>}
+                                    {tripRecord.request.patientPhone && <div className="flex justify-between gap-3"><dt className="text-zinc-500">Patient phone</dt><dd className="text-right"><a href={`tel:${tripRecord.request.patientPhone}`} className="text-rose-300 hover:text-rose-200">{tripRecord.request.patientPhone}</a></dd></div>}
+                                  </dl>
+                                </section>
+
+                                <section className="rounded-xl border border-white/10 bg-black/20 p-4">
+                                  <h2 className="text-xs font-bold uppercase tracking-wider text-zinc-300">Pickup location</h2>
+                                  <p className="mt-3 break-words text-sm text-zinc-200">{tripPickupAddress.address}</p>
+                                </section>
+
+                                <section className="rounded-xl border border-white/10 bg-black/20 p-4">
+                                  <h2 className="text-xs font-bold uppercase tracking-wider text-zinc-300">Destination hospital</h2>
+                                  <p className="mt-3 text-sm font-semibold text-zinc-200">{details.hospital.name}</p>
+                                  <p className="mt-1 text-sm text-zinc-400">{[details.hospital.address, details.hospital.city].filter(Boolean).join(', ') || 'Address unavailable'}</p>
+                                  <p className="mt-1 break-all text-xs font-mono text-zinc-400">
+                                    {formatTripCoordinates(details.hospital.latitude, details.hospital.longitude)}
+                                  </p>
+                                  {details.hospital.phone && (
+                                    <a href={`tel:${details.hospital.phone}`} className="mt-2 inline-block text-xs text-rose-300 hover:text-rose-200">
+                                      Hospital phone: {details.hospital.phone}
+                                    </a>
+                                  )}
+                                </section>
+
+                                <section className="rounded-xl border border-white/10 bg-black/20 p-4">
+                                  <h2 className="text-xs font-bold uppercase tracking-wider text-zinc-300">Ambulance and trip</h2>
+                                  <dl className="mt-3 space-y-2 text-sm">
+                                    <div className="flex justify-between gap-3"><dt className="text-zinc-500">Vehicle</dt><dd className="text-right text-zinc-200">{tripRecord.ambulance?.vehicleNumber ?? details.ambulance?.vehicleNumber ?? 'Not available'}</dd></div>
+                                    <div className="flex justify-between gap-3"><dt className="text-zinc-500">Registration</dt><dd className="text-right text-zinc-200">{tripRecord.ambulance?.registrationNumber ?? details.ambulance?.registrationNumber ?? 'Not available'}</dd></div>
+                                    <div className="flex justify-between gap-3"><dt className="text-zinc-500">Ambulance type</dt><dd className="text-right text-zinc-200">{tripRecord.ambulance?.ambulanceType ?? details.ambulance?.ambulanceType ?? 'Not available'}</dd></div>
+                                    <div className="flex justify-between gap-3"><dt className="text-zinc-500">Trip ID</dt><dd className="break-all text-right font-mono text-xs text-zinc-400">{t.id}</dd></div>
+                                    <div className="flex justify-between gap-3"><dt className="text-zinc-500">Pickup verified</dt><dd className="text-right text-zinc-200">{t.pickupOtpVerified === undefined ? 'Not recorded' : t.pickupOtpVerified ? 'Yes' : 'No'}</dd></div>
+                                  </dl>
+                                  {t.pickupOverrideReason && <p className="mt-2 text-xs text-zinc-400">Pickup note: {t.pickupOverrideReason}</p>}
+                                </section>
+                              </div>
+
+                              {details.location && (
+                                <section className="rounded-xl border border-white/10 bg-black/20 p-4">
+                                  <h2 className="text-xs font-bold uppercase tracking-wider text-zinc-300">Last ambulance location</h2>
+                                  <p className="mt-2 text-sm text-zinc-300">
+                                    {formatTripCoordinates(details.location.latitude, details.location.longitude)}
+                                    <span className="ml-2 text-xs text-zinc-500">({details.location.freshness.toLowerCase()})</span>
+                                  </p>
+                                  <p className="mt-1 text-xs text-zinc-500">Updated: {formatTripDateTime(details.location.updatedAt)}</p>
+                                </section>
+                              )}
+
+                              <section className="rounded-xl border border-white/10 bg-black/20 p-4">
+                                <h2 className="text-xs font-bold uppercase tracking-wider text-zinc-300">Trip timeline</h2>
+                                <dl className="mt-3 grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+                                  {[
+                                    ['Trip created', t.createdAt],
+                                    ['Accepted', trip.acceptedAt ?? t.acceptedAt],
+                                    ['Arrived at pickup', trip.arrivedAtPickupAt ?? t.arrivedAtPickupAt],
+                                    ['Patient picked up', trip.patientPickedUpAt ?? t.patientPickedUpAt],
+                                    ['Arrived at hospital', trip.arrivedAtHospitalAt ?? t.arrivedAtHospitalAt],
+                                    ['Trip completed', trip.completedAt ?? t.completedAt],
+                                  ].map(([label, timestamp]) => (
+                                    <div key={label} className="rounded-lg bg-white/[0.03] p-3">
+                                      <dt className="text-xs text-zinc-500">{label}</dt>
+                                      <dd className="mt-1 text-sm text-zinc-200">{formatTripDateTime(timestamp)}</dd>
+                                    </div>
+                                  ))}
+                                </dl>
+                                {trip.statusHistory.length > 0 && (
+                                  <ol className="mt-4 space-y-2 border-l border-white/10 pl-4">
+                                    {trip.statusHistory.map((entry, index) => (
+                                      <li key={`${entry.status}-${entry.changedAt}-${index}`} className="relative text-sm">
+                                        <span className="absolute -left-[21px] top-2 h-2 w-2 rounded-full bg-rose-400" />
+                                        <span className="text-zinc-200">{entry.status.replace(/_/g, ' ')}</span>
+                                        <span className="ml-2 text-xs text-zinc-500">{formatTripDateTime(entry.changedAt)}</span>
+                                      </li>
+                                    ))}
+                                  </ol>
+                                )}
+                              </section>
+                            </div>
+                          ) : (
+                            <p className="py-3 text-sm text-zinc-400">Trip details are unavailable.</p>
+                          )}
+                        </div>
+                      )}
                     </div>
-                  </div>
-                ))}
+                  );
+                })}
               </div>
             )}
           </div>
@@ -918,9 +1214,8 @@ export const AmbulancePage = ({ mode }: AmbulancePageProps = {}) => {
                 <span>Ambulance home</span>
               </div>
               <h1 className="text-2xl md:text-3xl font-light text-zinc-100 tracking-tight">
-                {profile.data?.fullName ?? 'Responder Rajesh Sharma'}
+                {profile.data?.fullName ?? '—'}
               </h1>
-              <p className="text-xs text-zinc-400 mt-1">Live location and new emergency offers.</p>
             </div>
             <div>
               <AmbulanceStatus status={status.data?.status === 'ONLINE' ? 'available' : status.data?.status === 'BUSY' ? 'busy' : 'offline'} />
@@ -1034,15 +1329,6 @@ export const AmbulancePage = ({ mode }: AmbulancePageProps = {}) => {
             <div className="bg-white/[0.03] backdrop-blur-xl border border-white/10 rounded-2xl p-5 shadow-lg">
               <p className="text-[11px] font-mono uppercase text-zinc-400">Duty status</p>
               <p className="mt-1 font-mono text-2xl font-light text-zinc-100">{status.data?.dutyState === 'AVAILABLE' ? 'On duty' : status.data?.dutyState === 'BUSY' ? 'On a trip' : 'Off duty'}</p>
-              <p className="mt-1 text-xs text-zinc-500">
-                {status.data?.status === 'BUSY'
-                  ? 'Trip in progress'
-                  : status.data?.status === 'ONLINE' && status.data?.location?.freshness === 'FRESH'
-                  ? 'Ready for offers'
-                  : status.data?.status === 'ONLINE'
-                  ? 'Waiting for location'
-                  : 'Off duty'}
-              </p>
             </div>
 
             <div className="bg-white/[0.03] backdrop-blur-xl border border-white/10 rounded-2xl p-5 shadow-lg">
@@ -1056,13 +1342,11 @@ export const AmbulancePage = ({ mode }: AmbulancePageProps = {}) => {
             <div className="bg-white/[0.03] backdrop-blur-xl border border-white/10 rounded-2xl p-5 shadow-lg">
               <p className="text-[11px] font-mono uppercase text-zinc-400">New offers</p>
               <p className="mt-1 font-mono text-2xl font-light text-rose-300">{offers.data?.length ?? 0}</p>
-              <p className="mt-1 text-xs text-zinc-500">Offers waiting for you</p>
             </div>
 
             <div className="bg-white/[0.03] backdrop-blur-xl border border-white/10 rounded-2xl p-5 shadow-lg">
               <p className="text-[11px] font-mono uppercase text-zinc-400">Current trip</p>
               <p className="mt-1 font-mono text-2xl font-light text-zinc-100">{activeTrip?.status === 'AT_PICKUP' ? 'At pickup' : activeTrip?.status === 'AT_HOSPITAL' ? 'At hospital' : activeTrip ? 'On the way' : 'None'}</p>
-              <p className="mt-1 text-xs text-zinc-500">{activeTrip ? 'Tracking enabled' : 'Standing by'}</p>
             </div>
           </div>
 
@@ -1086,10 +1370,10 @@ export const AmbulancePage = ({ mode }: AmbulancePageProps = {}) => {
                     </div>
                   ) : (
                     <div className="flex flex-wrap items-center gap-2 mt-1">
-                      <span className="font-mono text-xs font-bold text-rose-300 bg-rose-500/10 border border-rose-500/20 px-2 py-0.5 rounded-lg">
-                        RJ-14-EA-1001 · AMB-DEMO-ALS-01
+                      <span className="font-mono text-xs font-bold text-zinc-400 bg-white/[0.04] border border-white/10 px-2 py-0.5 rounded-lg">
+                        Unassigned
                       </span>
-                      <span className="text-xs text-zinc-400">Advanced life support (more medical care) · Checked</span>
+                      <span className="text-xs text-zinc-500">No ambulance assigned</span>
                     </div>
                   )}
                 </div>
@@ -1118,7 +1402,7 @@ export const AmbulancePage = ({ mode }: AmbulancePageProps = {}) => {
                 <MapPin className="h-3.5 w-3.5 text-rose-400" />
                 <span>
                   {status.data.location.coordinatesAreLive ? 'Current GPS Coordinates' : 'Last Known Position'} · Accuracy{' '}
-                  {typeof status.data.location.accuracyMeters === 'number' ? Math.round(status.data.location.accuracyMeters) + ' m' : '5 m'}
+                  {typeof status.data.location.accuracyMeters === 'number' ? Math.round(status.data.location.accuracyMeters) + ' m' : '—'}
                 </span>
               </p>
             )}
@@ -1184,7 +1468,6 @@ export const AmbulancePage = ({ mode }: AmbulancePageProps = {}) => {
             </div>
           )}
 
-          {/* Native Google Maps Viewport with Dark Glass Frame & darkMapStyle */}
           <div className="h-[46vh] min-h-[320px] rounded-2xl border border-white/10 overflow-hidden shadow-2xl bg-[#070709]">
             <MapView
               userLocation={currentLocation}

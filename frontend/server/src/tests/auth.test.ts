@@ -8,7 +8,7 @@ process.env.RESQ_ADMIN_EMAIL = process.env.RESQ_ADMIN_EMAIL ?? 'admin@example.co
 process.env.RESQ_ADMIN_PASSWORD = process.env.RESQ_ADMIN_PASSWORD ?? 'UnitTestAdminPassword123!';
 
 const [
-  { userRegistrationSchema, hospitalRegistrationSchema, ambulanceProviderRegistrationSchema, ambulanceDriverRegistrationSchema, loginSchema, socialAuthSchema },
+  { userRegistrationSchema, userProfileUpdateSchema, hospitalRegistrationSchema, ambulanceProviderRegistrationSchema, ambulanceDriverRegistrationSchema, loginSchema, socialAuthSchema },
   { authorizeRole },
   { verifySocialCredential, setSocialCredentialVerifierForTest, resetSocialCredentialVerifierForTest },
   { errorHandler },
@@ -37,6 +37,12 @@ describe('authentication validation', () => {
   it('normalizes user registration email', () => {
     const result = userRegistrationSchema.parse(validBase);
     assert.equal(result.email, 'test@example.com');
+  });
+
+  it('accepts null profile coordinates to clear a saved map location', () => {
+    const result = userProfileUpdateSchema.parse({ latitude: null, longitude: null });
+    assert.equal(result.latitude, undefined);
+    assert.equal(result.longitude, undefined);
   });
 
   it('validates hospital registration fields', () => {

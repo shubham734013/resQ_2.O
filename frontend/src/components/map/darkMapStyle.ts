@@ -13,7 +13,7 @@ export interface GoogleMapStyleItem {
 }
 
 /**
- * Native Google Maps Dark Mode Style Object for ResQ
+ * Dark map style configuration retained for MapView consumers.
  * Unified Dark Obsidian Glassmorphism Design System:
  * - Water bodies in dark obsidian: #050507
  * - Roads in deep dark gray: #18181b / #27272a

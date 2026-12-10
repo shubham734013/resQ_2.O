@@ -12,6 +12,6 @@ const validateQuery = (schema: z.ZodType) => (req: Request, res: Response, next:
 };
 
 export const facilityRouter = Router();
-// Require authentication for both routes
-facilityRouter.get('/search', authenticate, validateQuery(facilitySearchQuerySchema), searchFacilitiesController);
+facilityRouter.get('/search', validateQuery(facilitySearchQuerySchema), searchFacilitiesController);
+// Facility details remain authenticated; public search only returns verified, active listings.
 facilityRouter.get('/:id', authenticate, getFacilityController);

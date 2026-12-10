@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { useQuery } from '@tanstack/react-query';
 import {
   Activity,
   Ambulance,
@@ -14,22 +15,49 @@ import {
   Menu,
   X,
   Calendar,
+  Radio,
+  ShieldAlert,
+  ShieldCheck,
+  MapPin,
+  KeyRound,
+  Shield,
+  Flag,
+  LifeBuoy,
+  Server,
+  Bell,
+  TrendingUp,
 } from 'lucide-react';
 import { NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
+import { MobileBottomNav } from '../components/mobile/MobileBottomNav';
+import { MobileBottomSheet } from '../components/mobile/MobileBottomSheet';
 import { ROUTES } from '../routes/routePaths';
+import { adminApi } from '../services/adminApi';
+import { authApi } from '../services/authApi';
 
 const adminNavItems = [
-  { label: 'Dashboard', path: ROUTES.ADMIN.DASHBOARD, icon: LayoutDashboard },
-  { label: 'Emergency Requests', path: ROUTES.ADMIN.REQUESTS, icon: Activity },
-  { label: 'Users', path: ROUTES.ADMIN.USERS, icon: Users },
-  { label: 'Hospitals', path: ROUTES.ADMIN.HOSPITALS, icon: Building2 },
-  { label: 'Drivers', path: ROUTES.ADMIN.DRIVERS, icon: UserRoundCog },
-  { label: 'Ambulances', path: ROUTES.ADMIN.AMBULANCES, icon: Ambulance },
-  { label: 'Appointments', path: ROUTES.ADMIN.APPOINTMENTS, icon: Calendar },
-  { label: 'Reports', path: ROUTES.ADMIN.ANALYTICS, icon: BarChart3 },
-  { label: 'Activity Log', path: ROUTES.ADMIN.AUDIT_LOGS, icon: FileText },
-  { label: 'Settings', path: ROUTES.ADMIN.SETTINGS, icon: Settings },
+  { label: 'Dashboard', path: ROUTES.ADMIN.DASHBOARD, icon: LayoutDashboard, permission: 'overview:read' },
+  { label: 'Emergency Dispatch', path: ROUTES.ADMIN.DISPATCH, icon: Radio, permission: 'dispatch:read' },
+  { label: 'Emergency Requests', path: ROUTES.ADMIN.REQUESTS, icon: Activity, permission: 'emergencies:read' },
+  { label: 'Incident Management', path: ROUTES.ADMIN.INCIDENTS, icon: ShieldAlert, permission: 'incidents:read' },
+  { label: 'Users', path: ROUTES.ADMIN.USERS, icon: Users, permission: 'users:read' },
+  { label: 'Hospitals', path: ROUTES.ADMIN.HOSPITALS, icon: Building2, permission: 'hospitals:read' },
+  { label: 'Ambulance Providers', path: ROUTES.ADMIN.PROVIDERS, icon: Building2, permission: 'providers:read' },
+  { label: 'Drivers', path: ROUTES.ADMIN.DRIVERS, icon: UserRoundCog, permission: 'drivers:read' },
+  { label: 'Fleet & Ambulances', path: ROUTES.ADMIN.FLEET, icon: Ambulance, permission: 'fleet:read' },
+  { label: 'Service Zones', path: ROUTES.ADMIN.SERVICE_ZONES, icon: MapPin, permission: 'zones:read' },
+  { label: 'Verification Centre', path: ROUTES.ADMIN.VERIFICATION, icon: ShieldCheck, permission: 'verification:read' },
+  { label: 'Admins & Permissions', path: ROUTES.ADMIN.ADMINS, icon: KeyRound, permission: 'admins:read' },
+  { label: 'Security Centre', path: ROUTES.ADMIN.SECURITY, icon: Shield, permission: 'security:read' },
+  { label: 'Appointments', path: ROUTES.ADMIN.APPOINTMENTS, icon: Calendar, permission: 'appointments:read' },
+  { label: 'Reports & Analytics', path: ROUTES.ADMIN.ANALYTICS, icon: BarChart3, permission: 'analytics:read' },
+  { label: 'Demand Forecasting', path: ROUTES.ADMIN.FORECASTING, icon: TrendingUp, permission: 'analytics:read' },
+  { label: 'Audit Logs', path: ROUTES.ADMIN.AUDIT_LOGS, icon: FileText, permission: 'audit:read' },
+  { label: 'System Health', path: ROUTES.ADMIN.SYSTEM_HEALTH, icon: Server, permission: 'health:read' },
+  { label: 'Notification Centre', path: ROUTES.ADMIN.NOTIFICATIONS, icon: Bell, permission: 'notifications:read' },
+  { label: 'Support Tickets', path: ROUTES.ADMIN.SUPPORT, icon: LifeBuoy, permission: 'support:read' },
+  { label: 'Feature Flags', path: ROUTES.ADMIN.FEATURE_FLAGS, icon: Flag, permission: 'flags:read' },
+  { label: 'Platform Settings', path: ROUTES.ADMIN.SETTINGS, icon: Settings, permission: 'settings:read' },
 ];
 
 export const AdminLayout = () => {
@@ -37,12 +65,46 @@ export const AdminLayout = () => {
   const navigate = useNavigate();
   const location = useLocation();
   const [mobileOpen, setMobileOpen] = useState(false);
+  const [moreOpen, setMoreOpen] = useState(false);
+  const mfaStatus = useQuery({
+    queryKey: ['admin-mfa-status'],
+    queryFn: authApi.adminMfaStatus,
+    staleTime: 60_000,
+    retry: 1,
+  });
+  const rbacMetadata = useQuery({
+    queryKey: ['admin-rbac-metadata'],
+    queryFn: adminApi.rbacMetadata,
+    staleTime: 60_000,
+    retry: 1,
+  });
+  const allowedPermissions = rbacMetadata.data?.currentAdmin?.permissions ?? [];
+  const visibleNavItems = adminNavItems.filter((item) => allowedPermissions.includes(item.permission));
+  const mobilePrimaryItems = [
+    { label: 'Overview', path: ROUTES.ADMIN.DASHBOARD, icon: LayoutDashboard, permission: 'overview:read' },
+    { label: 'Operations', path: ROUTES.ADMIN.REQUESTS, icon: Activity, permission: 'emergencies:read' },
+    { label: 'Fleet', path: ROUTES.ADMIN.AMBULANCES, icon: Ambulance, permission: 'fleet:read' },
+    { label: 'Alerts', path: ROUTES.ADMIN.AUDIT_LOGS, icon: FileText, permission: 'audit:read' },
+  ];
+  const mobileNavItems = [
+    ...mobilePrimaryItems.filter((item) => allowedPermissions.includes(item.permission)),
+    { label: 'More', icon: Menu, onClick: () => setMoreOpen(true), isActive: moreOpen },
+  ];
+  const mfaLabel = mfaStatus.isLoading
+    ? 'Checking MFA status'
+    : mfaStatus.isError
+      ? 'MFA status unavailable'
+      : mfaStatus.data === undefined
+        ? 'MFA status unavailable'
+      : mfaStatus.data.data.mfaEnabled
+        ? 'MFA enabled'
+        : 'MFA not enabled';
 
-  const currentItem = adminNavItems.find((item) =>
+  const currentItem = visibleNavItems.find((item) =>
     item.path === ROUTES.ADMIN.DASHBOARD
       ? location.pathname === ROUTES.ADMIN.DASHBOARD || location.pathname === '/admin'
       : location.pathname.startsWith(item.path)
-  ) ?? adminNavItems[0];
+  ) ?? { label: 'Admin' };
 
   const handleLogout = async () => {
     try {
@@ -79,8 +141,16 @@ export const AdminLayout = () => {
         </div>
 
         {/* Navigation items */}
-        <nav className="min-h-0 flex-1 space-y-1 overflow-y-auto overscroll-contain px-3 py-3" aria-label="Admin menu">
-          {adminNavItems.map(({ label, path, icon: Icon }) => (
+        <nav data-lenis-prevent className="min-h-0 flex-1 space-y-1 overflow-y-auto overscroll-contain px-3 py-3 touch-pan-y" aria-label="Admin menu">
+          {rbacMetadata.isLoading && <p role="status" className="px-3 py-3 text-xs text-slate-500">Loading your admin access…</p>}
+          {rbacMetadata.isError && (
+            <div role="alert" className="px-3 py-3 text-xs text-rose-700">
+              <p>Admin access could not be loaded.</p>
+              <button type="button" onClick={() => void rbacMetadata.refetch()} className="mt-2 min-h-11 font-semibold underline underline-offset-2">Try again</button>
+            </div>
+          )}
+          {rbacMetadata.isLoading && <p role="status" className="px-3 py-3 text-xs text-slate-500">Loading your admin access…</p>}
+          {visibleNavItems.map(({ label, path, icon: Icon }) => (
             <NavLink
               key={path}
               to={path}
@@ -135,8 +205,12 @@ export const AdminLayout = () => {
             </div>
 
             <div className="flex items-center gap-2">
-              <span className="hidden sm:inline-block text-[10px] font-bold uppercase tracking-wider text-emerald-800 bg-emerald-50 px-2.5 py-1 rounded-full border border-emerald-200">
-                SOC 2 certified
+              <span
+                role="status"
+                aria-live="polite"
+                className="hidden sm:inline-block text-[10px] font-bold uppercase tracking-wider text-slate-700 bg-slate-100 px-2.5 py-1 rounded-full border border-slate-200"
+              >
+                {mfaLabel}
               </span>
               <button
                 type="button"
@@ -151,8 +225,14 @@ export const AdminLayout = () => {
 
           {/* Mobile Navigation Drawer */}
           {mobileOpen && (
-            <div className="lg:hidden max-h-[calc(100dvh-5rem)] overflow-y-auto overscroll-contain border-t border-slate-200 bg-white px-3 py-3 space-y-1">
-              {adminNavItems.map(({ label, path, icon: Icon }) => (
+            <div data-lenis-prevent className="lg:hidden max-h-[calc(100dvh-5rem)] overflow-y-auto overscroll-contain border-t border-slate-200 bg-white px-3 py-3 space-y-1 touch-pan-y">
+              {rbacMetadata.isError && (
+                <div role="alert" className="px-3 py-3 text-xs text-rose-700">
+                  <p>Admin access could not be loaded.</p>
+                  <button type="button" onClick={() => void rbacMetadata.refetch()} className="mt-2 min-h-11 font-semibold underline underline-offset-2">Try again</button>
+                </div>
+              )}
+              {visibleNavItems.map(({ label, path, icon: Icon }) => (
                 <NavLink
                   key={path}
                   to={path}
@@ -173,9 +253,51 @@ export const AdminLayout = () => {
         </header>
 
         {/* View Content */}
-        <main className="flex-1 min-h-[calc(100vh-64px)]">
+        <main className="flex-1 min-h-[calc(100dvh-64px)] pb-24 lg:pb-0">
           <Outlet />
         </main>
+
+        <MobileBottomNav
+          theme="light"
+          ariaLabel="Admin mobile navigation"
+          items={mobileNavItems}
+        />
+
+        <MobileBottomSheet theme="light" open={moreOpen} onClose={() => setMoreOpen(false)} title="Admin Console">
+          <div className="space-y-1">
+            {rbacMetadata.isLoading && <p role="status" className="px-3 py-3 text-xs text-slate-500">Loading your admin access…</p>}
+            {rbacMetadata.isError && (
+              <div role="alert" className="px-3 py-3 text-xs text-rose-700">
+                <p>Admin access could not be loaded.</p>
+                <button type="button" onClick={() => void rbacMetadata.refetch()} className="mt-2 min-h-11 font-semibold underline underline-offset-2">Try again</button>
+              </div>
+            )}
+            {visibleNavItems.map(({ label, path, icon: Icon }) => (
+              <NavLink
+                key={path}
+                to={path}
+                onClick={() => setMoreOpen(false)}
+                end={path === ROUTES.ADMIN.DASHBOARD}
+                className={({ isActive }) =>
+                  `flex items-center gap-3 rounded-xl px-3.5 min-h-[48px] text-xs font-semibold ${
+                    isActive ? 'bg-slate-900 text-white' : 'text-slate-700 hover:bg-slate-100'
+                  }`
+                }
+              >
+                <Icon className="h-4 w-4 shrink-0" />
+                <span>{label}</span>
+              </NavLink>
+            ))}
+            <button
+              type="button"
+              onClick={() => void handleLogout()}
+              className="mt-3 w-full min-h-[48px] flex items-center gap-3 px-3.5 rounded-xl text-xs font-semibold text-rose-600 hover:bg-rose-50"
+            >
+              <LogOut className="h-4 w-4" />
+              <span>Sign Out</span>
+            </button>
+          </div>
+        </MobileBottomSheet>
       </div>
     </div>
   );

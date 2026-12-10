@@ -100,7 +100,7 @@ export const RouteSummary = ({
 
       <div className="text-[10px] text-slate-600 flex items-center gap-1.5 pt-1">
         <Info className="w-3 h-3 text-slate-500 shrink-0" />
-        <span>Google Maps provides this route, distance, travel time, and traffic information.</span>
+        <span>TomTom provides this route, distance, travel time, and traffic information.</span>
       </div>
     </div>
 

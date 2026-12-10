@@ -18,9 +18,6 @@ export const SavedPage = () => {
         <h1 className="text-2xl sm:text-3xl font-light text-zinc-100 tracking-tight">
           Saved Facilities
         </h1>
-        <p className="text-xs sm:text-sm text-zinc-400">
-          Your bookmarked hospitals, trauma clinics, and emergency centers for one-touch navigation.
-        </p>
       </header>
 
       {/* ── Content States ────────────────────────────────────────────── */}
@@ -48,9 +45,6 @@ export const SavedPage = () => {
           </div>
           <div className="space-y-1.5">
             <h3 className="font-light text-zinc-100 text-lg sm:text-xl tracking-tight">You have no saved places yet</h3>
-            <p className="text-xs text-zinc-400 max-w-sm mx-auto leading-relaxed">
-              Save hospitals or clinics here to find them again, get directions, or book a visit.
-            </p>
           </div>
           <div className="pt-2">
             <button
@@ -95,7 +89,7 @@ export const SavedPage = () => {
                     {facility.emergencyAvailability === 'AVAILABLE' && (
                       <span className="inline-flex items-center gap-1.5 rounded-full bg-rose-500/10 px-2.5 py-0.5 text-[10px] font-mono font-bold text-rose-300 border border-rose-500/20">
                         <Flame className="h-3 w-3 text-rose-400 animate-pulse" />
-                        24/7 Emergency Available
+                        Emergency Available
                       </span>
                     )}
                   </div>

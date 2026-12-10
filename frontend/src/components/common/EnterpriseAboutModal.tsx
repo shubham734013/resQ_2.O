@@ -97,23 +97,23 @@ export const EnterpriseAboutModal = ({ isOpen, onClose }: EnterpriseAboutModalPr
                 Safe health information
               </div>
               <p className="text-xs text-slate-500 leading-relaxed">
-                ResQ follows HL7 FHIR, a set of health data rules. It keeps emergency help separate from regular clinic visits and records when health details are used.
+                ResQ keeps emergency dispatch separate from regular clinic visits, uses role-based access control, and requires explicit consent before sharing medical details.
               </p>
             </div>
           </div>
 
-          {/* Compliance & Regulatory Certifications */}
+          {/* Platform Safeguards */}
           <div className="p-4 rounded-xl border border-teal-200/80 bg-teal-50/40 space-y-2.5">
             <div className="flex items-center gap-2 text-xs font-bold text-teal-950 uppercase tracking-wider">
               <Award className="w-4 h-4 text-teal-700" />
-              <span>Health and safety rules</span>
+              <span>Platform safeguards</span>
             </div>
             <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 text-xs">
               {[
-                { name: 'HIPAA Ready', desc: 'Health privacy rules' },
-                { name: 'HL7 FHIR v4', desc: 'Health data rules' },
-                { name: 'ISO 27001', desc: 'Data safety rules' },
-                { name: 'NABH Aligned', desc: 'Hospital care rules' },
+                { name: 'Role-Based Access', desc: 'Scoped permissions' },
+                { name: 'Consent Controls', desc: 'Opt-in data sharing' },
+                { name: 'Encrypted Docs', desc: 'AES-256-GCM at rest' },
+                { name: 'Audit Logging', desc: 'Traceable actions' },
               ].map((badge) => (
                 <div key={badge.name} className="bg-white p-2.5 rounded-lg border border-teal-200/70 text-center">
                   <span className="font-bold text-slate-900 block text-[11px]">{badge.name}</span>

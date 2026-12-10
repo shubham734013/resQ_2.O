@@ -93,7 +93,7 @@ export const CitizenAppointmentsPage = ({
         return (
           <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-mono font-medium bg-emerald-500/10 text-emerald-300 border border-emerald-500/20 shadow-xs">
             <span className="h-1.5 w-1.5 rounded-full bg-emerald-400" />
-            <span>{status === 'CONFIRMED' ? 'Confirmed' : 'Accepted'}</span>
+            <span>Accepted</span>
           </span>
         );
       case 'PENDING':
@@ -107,7 +107,7 @@ export const CitizenAppointmentsPage = ({
         return (
           <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-mono font-medium bg-indigo-500/10 text-indigo-300 border border-indigo-500/20 shadow-xs">
             <Clock className="w-3 h-3 text-indigo-400" />
-            <span>New time offered</span>
+            <span>Reschedule proposed</span>
           </span>
         );
       case 'COMPLETED':
@@ -127,7 +127,7 @@ export const CitizenAppointmentsPage = ({
         return (
           <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-mono font-medium bg-rose-500/10 text-rose-400 border border-rose-500/20 shadow-xs">
             <AlertCircle className="w-3 h-3 text-rose-400" />
-            <span>Not accepted</span>
+            <span>Declined</span>
           </span>
         );
       default:
@@ -166,14 +166,24 @@ export const CitizenAppointmentsPage = ({
             </h1>
           </div>
 
-          <button
-            type="button"
-            onClick={() => navigate(ROUTES.USER.HOSPITALS)}
-            className="self-start sm:self-auto px-4 py-2.5 rounded-xl border border-white/10 bg-white/[0.04] hover:bg-white/[0.08] hover:border-white/20 text-zinc-100 font-medium text-xs flex items-center gap-2 transition-all cursor-pointer shadow-sm group"
-          >
-            <Search className="w-3.5 h-3.5 text-rose-400 group-hover:scale-110 transition-transform" />
-            <span>Find hospitals</span>
-          </button>
+          <div className="flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              onClick={() => navigate(ROUTES.USER.HOSPITALS)}
+              className="self-start sm:self-auto px-4 py-2.5 rounded-xl border border-white/10 bg-white/[0.04] hover:bg-white/[0.08] hover:border-white/20 text-zinc-100 font-medium text-xs flex items-center gap-2 transition-all cursor-pointer shadow-sm group"
+            >
+              <Search className="w-3.5 h-3.5 text-rose-400 group-hover:scale-110 transition-transform" />
+              <span>Find hospitals</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => navigate(ROUTES.USER.HOSPITALS)}
+              className="self-start sm:self-auto px-4 py-2.5 rounded-xl bg-rose-500 hover:bg-rose-400 text-white font-semibold text-xs flex items-center gap-2 transition-colors cursor-pointer shadow-sm"
+            >
+              <Calendar className="w-3.5 h-3.5" />
+              <span>Book appointment</span>
+            </button>
+          </div>
         </div>
 
         {/* ─── 3. Main Section Tabs ─────────────────────────────────────────── */}
@@ -242,8 +252,9 @@ export const CitizenAppointmentsPage = ({
                 [
                   { id: 'ALL', label: 'All' },
                   { id: 'PENDING', label: 'Waiting' },
-                  { id: 'CONFIRMED', label: 'Confirmed' },
-                  { id: 'ALTERNATIVE_PROPOSED', label: 'New time offered' },
+                  { id: 'CONFIRMED', label: 'Accepted' },
+                  { id: 'ALTERNATIVE_PROPOSED', label: 'Reschedule proposed' },
+                  { id: 'REJECTED', label: 'Declined' },
                   { id: 'COMPLETED', label: 'Done' },
                   { id: 'CANCELLED', label: 'Canceled' },
                 ] as const
@@ -280,9 +291,6 @@ export const CitizenAppointmentsPage = ({
                 </div>
                 <div className="space-y-2">
                   <h3 className="text-xl font-light text-zinc-100 tracking-tight">No appointments yet</h3>
-                  <p className="text-zinc-400 text-sm max-w-md mx-auto leading-relaxed font-light">
-                    No appointments match this filter.
-                  </p>
                 </div>
                 <button
                   type="button"
@@ -303,55 +311,55 @@ export const CitizenAppointmentsPage = ({
                   return (
                     <article
                       key={appt._id}
-                      className="bg-white/[0.03] backdrop-blur-xl border border-white/10 rounded-2xl p-6 hover:border-white/20 transition-all duration-300 space-y-4 shadow-xl"
+                      className="w-full min-w-0 bg-white/[0.03] backdrop-blur-xl border border-white/10 rounded-2xl p-4 sm:p-5 lg:p-6 hover:border-white/20 transition-all duration-300 space-y-4 shadow-xl"
                     >
-                      <div className="flex flex-col sm:flex-row sm:items-start sm:justify-between gap-3 border-b border-white/[0.08] pb-4">
-                        <div>
+                      <div className="flex flex-col gap-3 border-b border-white/[0.08] pb-4 md:flex-row md:items-start md:justify-between">
+                        <div className="min-w-0">
                           <div className="flex items-center gap-2.5 flex-wrap">
-                            <h3 className="font-light text-zinc-100 text-base md:text-lg tracking-tight">
+                            <h3 className="min-w-0 break-words font-light text-zinc-100 text-base md:text-lg tracking-tight">
                               {hospital?.name ?? 'Hospital'}
                             </h3>
-                            {getStatusBadge(appt.status)}
+                            <span className="shrink-0">{getStatusBadge(appt.status)}</span>
                           </div>
                           <p className="text-xs text-zinc-400 mt-1 font-light">
                             {appt.serviceDepartment} Department
                           </p>
                         </div>
-                        <div className="text-left sm:text-right">
-                          <span className="text-xs font-mono bg-white/[0.04] border border-white/10 px-3 py-1.5 rounded-lg text-zinc-300">
+                        <div className="min-w-0 text-left md:text-right">
+                          <span className="inline-flex max-w-full break-all text-xs font-mono bg-white/[0.04] border border-white/10 px-3 py-1.5 rounded-lg text-zinc-300">
                             {appt.appointmentCode}
                           </span>
                         </div>
                       </div>
 
                       {/* Date & Time details */}
-                      <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 bg-white/[0.02] border border-white/5 p-4 rounded-xl text-xs">
-                        <div className="flex items-center gap-2.5 text-zinc-300">
+                      <div className="grid grid-cols-1 md:grid-cols-3 gap-3 bg-white/[0.02] border border-white/5 p-3 sm:p-4 rounded-xl text-xs">
+                        <div className="flex min-w-0 items-center gap-2.5 text-zinc-300">
                           <Calendar className="w-4 h-4 text-rose-400 shrink-0" />
-                          <div>
+                          <div className="min-w-0">
                             <p className="text-[10px] font-mono text-zinc-500 uppercase tracking-wider">Date</p>
                             <p className="font-semibold text-zinc-200 mt-0.5">{appt.slotDate}</p>
                           </div>
                         </div>
 
-                        <div className="flex items-center gap-2.5 text-zinc-300">
+                        <div className="flex min-w-0 items-center gap-2.5 text-zinc-300">
                           <Clock className="w-4 h-4 text-rose-400 shrink-0" />
-                          <div>
+                          <div className="min-w-0">
                             <p className="text-[10px] font-mono text-zinc-500 uppercase tracking-wider">Time</p>
-                            <p className="font-semibold text-zinc-200 mt-0.5">
+                            <p className="break-words font-semibold text-zinc-200 mt-0.5">
                               {appt.startTime} – {appt.endTime} ({appt.slotDurationMinutes} min)
                             </p>
                           </div>
                         </div>
 
                         {hospital?.phone && (
-                          <div className="flex items-center gap-2.5 text-zinc-300">
+                          <div className="flex min-w-0 items-center gap-2.5 text-zinc-300">
                             <Phone className="w-4 h-4 text-rose-400 shrink-0" />
-                            <div>
+                            <div className="min-w-0">
                               <p className="text-[10px] font-mono text-zinc-500 uppercase tracking-wider">Hospital</p>
                               <a
                                 href={`tel:${hospital.phone}`}
-                                className="font-semibold text-rose-400 hover:text-rose-300 underline mt-0.5 block"
+                                className="mt-0.5 block break-all font-semibold text-rose-400 hover:text-rose-300 underline"
                               >
                                 {hospital.phone}
                               </a>
@@ -399,7 +407,7 @@ export const CitizenAppointmentsPage = ({
                       )}
 
                       {/* Footer Actions */}
-                      <div className="flex items-center justify-between pt-3 border-t border-white/[0.06] text-xs">
+                      <div className="flex flex-col gap-3 pt-3 border-t border-white/[0.06] text-xs sm:flex-row sm:items-center sm:justify-between">
                         <span className="text-[11px] font-mono text-zinc-500">
                           Booked on {new Date(appt.createdAt).toLocaleDateString()}
                         </span>
@@ -408,7 +416,7 @@ export const CitizenAppointmentsPage = ({
                             type="button"
                             onClick={() => handleCancelAppointment(appt._id)}
                             disabled={cancelAppointmentMutation.isPending}
-                            className="px-3.5 py-1.5 rounded-xl text-xs font-semibold bg-rose-500/10 hover:bg-rose-500/20 text-rose-400 hover:text-rose-300 border border-rose-500/30 transition-all cursor-pointer disabled:opacity-50"
+                            className="self-start whitespace-nowrap px-3.5 py-1.5 rounded-xl text-xs font-semibold bg-rose-500/10 hover:bg-rose-500/20 text-rose-400 hover:text-rose-300 border border-rose-500/30 transition-all cursor-pointer disabled:opacity-50 sm:self-auto"
                           >
                             Cancel Appointment
                           </button>
@@ -468,9 +476,6 @@ export const CitizenAppointmentsPage = ({
                 </div>
                 <div className="space-y-2">
                   <h3 className="text-xl font-light text-zinc-100 tracking-tight">No care requests yet</h3>
-                  <p className="text-zinc-400 text-sm max-w-md mx-auto leading-relaxed font-light">
-                    No care requests match this filter.
-                  </p>
                 </div>
                 <button
                   type="button"

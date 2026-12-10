@@ -58,7 +58,7 @@ const FAQ_DATA: FAQItem[] = [
     category: 'Account & Privacy',
     question: 'Is my location and health information private?',
     answer:
-      'ResQ protects your health information. Your location is shared only when you ask for emergency help or use directions. We use safety steps to keep your information private. ResQ follows ISO 27001, HIPAA, and Ayushman Bharat Digital Mission (ABDM) rules.',
+      'ResQ protects your health information with role-based access control and encrypted storage for uploaded medical documents. Your location is shared only when you ask for emergency help or enable location sharing, and you can withdraw consent or erase your account in Settings.',
   },
   {
     id: 'faq-6',

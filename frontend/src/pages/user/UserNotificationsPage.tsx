@@ -13,7 +13,24 @@ export const UserNotificationsPage = () => {
 
   const markRead = useMutation({
     mutationFn: (id: string) => userApi.markNotificationRead(id),
-    onSuccess: () => {
+    onMutate: async (id: string) => {
+      await queryClient.cancelQueries({ queryKey: ['user-notifications'] });
+      const previous = queryClient.getQueryData<{ items: Array<{ id: string; status: string }>; unreadCount: number }>(['user-notifications']);
+      if (previous) {
+        const target = previous.items.find((n) => n.id === id);
+        queryClient.setQueryData(['user-notifications'], {
+          items: previous.items.map((n) => (n.id === id ? { ...n, status: 'READ' } : n)),
+          unreadCount: target?.status === 'UNREAD' ? Math.max(0, previous.unreadCount - 1) : previous.unreadCount,
+        });
+      }
+      return { previous };
+    },
+    onError: (_err, _id, context) => {
+      if (context?.previous) {
+        queryClient.setQueryData(['user-notifications'], context.previous);
+      }
+    },
+    onSettled: () => {
       void queryClient.invalidateQueries({ queryKey: ['user-notifications'] });
     },
   });
@@ -32,9 +49,6 @@ export const UserNotificationsPage = () => {
           <h1 className="text-2xl sm:text-3xl font-light text-zinc-100 tracking-tight">
             Care and visit updates
           </h1>
-          <p className="text-xs sm:text-sm text-zinc-400 mt-1">
-            Live updates from hospitals, clinics, and emergency requests.
-          </p>
         </div>
 
         {notifications.data?.unreadCount ? (
@@ -59,9 +73,6 @@ export const UserNotificationsPage = () => {
           </div>
           <div className="space-y-1.5">
             <h2 className="text-lg font-light text-zinc-100 tracking-tight">No updates yet</h2>
-            <p className="text-xs text-zinc-400 max-w-md mx-auto leading-relaxed">
-              You are all caught up. Updates about emergency requests, ambulance trips, and clinic visits will show here.
-            </p>
           </div>
         </div>
       ) : (

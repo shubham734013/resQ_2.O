@@ -47,7 +47,7 @@ export const FacilityFilterChips = ({
               : 'bg-white text-slate-700 border border-slate-200 hover:bg-slate-50'
           }`}
         >
-          ● 24/7 Emergency Only
+          ● Emergency Care Only
         </button>
 
         <div className="w-[1px] h-4 bg-slate-200 shrink-0 mx-0.5" aria-hidden="true" />

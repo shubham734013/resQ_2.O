@@ -70,7 +70,7 @@ export const FacilityCapabilityList = ({
       <div className="space-y-3 pt-2">
         <div className="flex items-center gap-2 text-xs font-mono font-bold uppercase tracking-wider text-zinc-400">
           <Activity className="w-3.5 h-3.5 text-emerald-400" aria-hidden="true" />
-          <span>Care we checked</span>
+          <span>Declared clinical capabilities</span>
         </div>
 
         <ul className="space-y-2">

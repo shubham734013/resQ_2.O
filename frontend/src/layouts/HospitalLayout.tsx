@@ -12,43 +12,61 @@ import {
   ChevronDown,
   Menu,
   X,
-  Ambulance,
-  Stethoscope,
   MapPin,
   Search,
   Phone,
   ShieldCheck,
+  ClipboardCheck,
+  ArrowLeftRight,
+  Users,
+  BedDouble,
 } from 'lucide-react';
-import { NavLink, Outlet, useNavigate } from 'react-router-dom';
+import { Link, NavLink, Outlet, useNavigate } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
 import { useHospitalProfile } from '../hooks/useHospitalManagement';
+import { useHospitalSocket } from '../hooks/useHospitalSocket';
 import { useAuth } from '../context/AuthContext';
 import { hospitalApi } from '../services/hospitalApi';
+import { MobileBottomNav, type MobileBottomNavItem } from '../components/mobile/MobileBottomNav';
+import { MobileBottomSheet } from '../components/mobile/MobileBottomSheet';
 import { ROUTES } from '../routes/routePaths';
 
 const hospitalNavItems = [
-  { label: 'Dashboard',              path: ROUTES.HOSPITAL.DASHBOARD,      icon: LayoutDashboard, badge: null,    isAlert: false },
-  { label: 'Emergency Requests',     path: ROUTES.HOSPITAL.REQUESTS,       icon: AlertTriangle,   badge: 'live',  isAlert: true  },
-  { label: 'Ambulance Help',         path: ROUTES.HOSPITAL.EMERGENCY,      icon: Ambulance,       badge: null,    isAlert: false },
-  { label: 'Appointments',           path: ROUTES.HOSPITAL.APPOINTMENTS,   icon: Calendar,        badge: null,    isAlert: false },
-  { label: 'Services',               path: ROUTES.HOSPITAL.SERVICES,       icon: Stethoscope,     badge: null,    isAlert: false },
-  { label: 'Patients',               path: ROUTES.HOSPITAL.PATIENTS,       icon: UserRound,       badge: null,    isAlert: false },
-  { label: 'Reports',                path: ROUTES.HOSPITAL.ANALYTICS,      icon: BarChart3,       badge: null,    isAlert: false },
-  { label: 'Notifications',          path: ROUTES.HOSPITAL.NOTIFICATIONS,  icon: Bell,            badge: 'notif', isAlert: false },
-  { label: 'Settings',               path: ROUTES.HOSPITAL.SETTINGS,       icon: Settings,        badge: null,    isAlert: false },
+  { label: 'Dashboard', path: ROUTES.HOSPITAL.DASHBOARD, icon: LayoutDashboard, badge: null, isAlert: false, permission: 'emergency:read' },
+  { label: 'Emergency Requests', path: ROUTES.HOSPITAL.REQUESTS, icon: AlertTriangle, badge: 'live', isAlert: true, permission: 'emergency:read' },
+  { label: 'Triage & Handover', path: ROUTES.HOSPITAL.HANDOVER, icon: ClipboardCheck, badge: null, isAlert: false, permission: 'handover:manage' },
+  { label: 'Departments & Gear', path: ROUTES.HOSPITAL.DEPARTMENTS, icon: Building2, badge: null, isAlert: false, permission: 'departments:read' },
+  { label: 'Transfers', path: ROUTES.HOSPITAL.TRANSFERS, icon: ArrowLeftRight, badge: null, isAlert: false, permission: 'transfers:read' },
+  { label: 'Staff & MCI', path: ROUTES.HOSPITAL.STAFF, icon: Users, badge: null, isAlert: false, permission: 'mci:manage' },
+  { label: 'Appointments', path: ROUTES.HOSPITAL.APPOINTMENTS, icon: Calendar, badge: null, isAlert: false, permission: 'appointments:read' },
+  { label: 'Beds', path: ROUTES.HOSPITAL.BEDS, icon: BedDouble, badge: null, isAlert: false, permission: 'beds:read' },
+  { label: 'Patients', path: ROUTES.HOSPITAL.PATIENTS, icon: UserRound, badge: null, isAlert: false, permission: 'patient:read' },
+  { label: 'Reports', path: ROUTES.HOSPITAL.ANALYTICS, icon: BarChart3, badge: null, isAlert: false, permission: 'analytics:read' },
+  { label: 'Settings', path: ROUTES.HOSPITAL.SETTINGS, icon: Settings, badge: null, isAlert: false, permission: 'settings:read' },
 ];
 
 export const HospitalLayout = () => {
   const { user, logout } = useAuth();
   const navigate = useNavigate();
   const profile = useHospitalProfile();
+  const hospitalSocket = useHospitalSocket(
+    profile.data?.id,
+    !user?.staffMemberId || user.staffRole === 'HOSPITAL_ADMIN',
+  );
   const [mobileOpen, setMobileOpen] = useState(false);
+  const [moreOpen, setMoreOpen] = useState(false);
   const [searchValue, setSearchValue] = useState('');
-
+  const visibleNavItems = hospitalNavItems.filter((item) =>
+    !user?.staffMemberId || (user.permissions?.includes(item.permission) ?? false),
+  );
+  const canReadNotifications = !user?.staffMemberId
+    || (user.permissions?.includes('notifications:read') ?? false)
+    || (user.permissions?.includes('emergency:read') ?? false);
   const emergencySummary = useQuery({
     queryKey: ['hospital', 'summary'],
     queryFn: hospitalApi.getEmergencySummary,
-    refetchInterval: 30000,
+    enabled: !user?.staffMemberId || (user.permissions?.includes('emergency:read') ?? false),
+    refetchInterval: hospitalSocket.connected ? 60000 : 15000,
   });
 
   const hospitalName = profile.data?.name || user?.name || 'Hospital Operations';
@@ -62,6 +80,21 @@ export const HospitalLayout = () => {
       + (emergencySummary.data.PREPARING ?? 0) + (emergencySummary.data.AMBULANCE_COORDINATION ?? 0)
     : 0;
   const unreadNotifications = activeEmergencyCount;
+  const mobileNavItems: MobileBottomNavItem[] = [
+    ...(visibleNavItems.some((item) => item.path === ROUTES.HOSPITAL.DASHBOARD)
+      ? [{ label: 'Overview', path: ROUTES.HOSPITAL.DASHBOARD, icon: LayoutDashboard }]
+      : []),
+    ...(visibleNavItems.some((item) => item.path === ROUTES.HOSPITAL.REQUESTS)
+      ? [{ label: 'Emergencies', path: ROUTES.HOSPITAL.REQUESTS, icon: AlertTriangle, badgeCount: activeEmergencyCount }]
+      : []),
+    ...(visibleNavItems.some((item) => item.path === ROUTES.HOSPITAL.APPOINTMENTS)
+      ? [{ label: 'Appointments', path: ROUTES.HOSPITAL.APPOINTMENTS, icon: Calendar }]
+      : []),
+    ...(canReadNotifications
+      ? [{ label: 'Alerts', path: ROUTES.HOSPITAL.NOTIFICATIONS, icon: Bell, badgeCount: unreadNotifications }]
+      : []),
+    { label: 'More', icon: Menu, onClick: () => setMoreOpen(true), isActive: moreOpen },
+  ];
 
   const handleLogout = async () => {
     try { await logout(); } finally { navigate(ROUTES.PUBLIC.LOGIN, { replace: true }); }
@@ -144,7 +177,7 @@ export const HospitalLayout = () => {
 
         {/* Navigation - scrollable like in UserLayout */}
         <nav className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-3.5 py-3 space-y-1" aria-label="Hospital menu">
-          {hospitalNavItems.map((item) => (
+          {visibleNavItems.map((item) => (
             <SideNavLink key={item.label} {...item} />
           ))}
         </nav>
@@ -168,14 +201,14 @@ export const HospitalLayout = () => {
             </a>
           </div>
 
-          <button
+          {canReadNotifications && <button
             type="button"
             onClick={handleLogout}
             className="flex w-full items-center justify-center gap-2 rounded-xl px-3 py-2 text-xs font-semibold text-zinc-400 hover:bg-rose-500/10 hover:text-rose-400 transition cursor-pointer"
           >
             <LogOut className="h-3.5 w-3.5 shrink-0" />
             <span>Sign Out</span>
-          </button>
+          </button>}
         </div>
       </aside>
 
@@ -228,23 +261,44 @@ export const HospitalLayout = () => {
               )}
             </button>
 
-            {/* Hospital Admin Pill */}
-            <div className="hidden sm:flex items-center gap-2.5 rounded-xl px-3 py-1.5 bg-white/[0.04] border border-white/10 cursor-pointer hover:bg-white/[0.08] transition">
+            {/* Hospital Admin Profile */}
+            <Link
+              to={ROUTES.HOSPITAL.PROFILE}
+              title="Open hospital profile"
+              className="hidden sm:flex items-center gap-2.5 rounded-xl px-3 py-1.5 bg-white/[0.04] border border-white/10 transition hover:bg-white/[0.08] hover:border-white/20 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-rose-500"
+            >
               <div className="flex h-7 w-7 items-center justify-center rounded-lg bg-rose-500/20 border border-rose-500/30 text-rose-300 shrink-0">
                 <Building2 className="h-3.5 w-3.5" />
               </div>
               <div className="text-right">
-                <p className="text-xs font-semibold text-zinc-200 leading-tight truncate max-w-[120px]">{hospitalName}</p>
-                <p className="text-[10px] font-mono text-zinc-500 leading-tight">Hospital admin</p>
+                <p className="text-xs font-semibold text-zinc-200 leading-tight truncate max-w-[120px]">{user?.staffMemberId ? user.name : hospitalName}</p>
+                <p className="text-[10px] font-mono text-zinc-500 leading-tight">{user?.staffRole?.replace(/_/g, ' ') ?? 'Hospital admin'}</p>
               </div>
-              <ChevronDown className="h-3 w-3 text-zinc-400" />
-            </div>
+            </Link>
+            <button
+              type="button"
+              onClick={() => void handleLogout()}
+              aria-label="Sign out"
+              title="Sign out"
+              className="inline-flex h-9 shrink-0 items-center gap-2 rounded-xl border border-white/10 bg-white/[0.04] px-2.5 text-xs font-semibold text-zinc-300 transition hover:border-rose-500/30 hover:bg-rose-500/10 hover:text-rose-300 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-rose-500"
+            >
+              <LogOut className="h-4 w-4" />
+              <span className="hidden xl:inline">Sign out</span>
+            </button>
+            {user?.staffMemberId && (
+              <Link
+                to={`${ROUTES.PUBLIC.HOSPITAL_STAFF_ACCESS}#security`}
+                className="hidden sm:inline-flex min-h-9 items-center rounded-lg border border-white/10 px-3 text-xs font-semibold text-zinc-300 hover:bg-white/[0.06] hover:text-white"
+              >
+                Security
+              </Link>
+            )}
           </div>
 
           {/* Mobile Nav Drawer */}
           {mobileOpen && (
             <div className="lg:hidden max-h-[calc(100dvh-5rem)] overflow-y-auto overscroll-contain px-3 py-3 space-y-1 bg-zinc-950/95 border-t border-white/10 backdrop-blur-xl">
-              {hospitalNavItems.map((item) => (
+              {visibleNavItems.map((item) => (
                 <SideNavLink key={item.label} {...item} onClick={() => setMobileOpen(false)} />
               ))}
             </div>
@@ -252,9 +306,30 @@ export const HospitalLayout = () => {
         </header>
 
         {/* Page content */}
-        <main className="flex-1">
+        <main className="flex-1 pb-24 lg:pb-0">
           <Outlet />
         </main>
+
+        <MobileBottomNav
+          ariaLabel="Hospital mobile navigation"
+          items={mobileNavItems}
+        />
+
+        <MobileBottomSheet open={moreOpen} onClose={() => setMoreOpen(false)} title="Hospital Operations">
+          <div className="space-y-1">
+            {visibleNavItems.map((item) => (
+              <SideNavLink key={item.label} {...item} onClick={() => setMoreOpen(false)} />
+            ))}
+            <button
+              type="button"
+              onClick={() => void handleLogout()}
+              className="mt-3 w-full min-h-[48px] flex items-center gap-3 px-3.5 py-2.5 rounded-xl text-xs font-semibold text-rose-400 hover:bg-rose-500/10"
+            >
+              <LogOut className="h-4 w-4" />
+              <span>Sign Out</span>
+            </button>
+          </div>
+        </MobileBottomSheet>
       </div>
     </div>
   );

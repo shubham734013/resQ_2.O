@@ -48,6 +48,9 @@ export const acknowledgeCoordinationNotificationController = async (req: Request
   if (!auth || auth.role !== 'HOSPITAL') throw new Error('Hospital authentication required');
   sendSuccess(res, await coordination.acknowledgeHospitalCoordinationNotification(hospitalId(req), id(req), auth.id));
 };
+export const cancelCoordinationNotificationAcknowledgementController = async (req: Request, res: Response): Promise<void> => {
+  sendSuccess(res, await coordination.cancelHospitalCoordinationNotificationAcknowledgement(hospitalId(req), id(req)));
+};
 export const acceptCoordinationNotificationController = async (req: Request, res: Response): Promise<void> => {
   const auth = (req as AuthenticatedRequest).auth;
   if (!auth || auth.role !== 'HOSPITAL') throw new Error('Hospital authentication required');

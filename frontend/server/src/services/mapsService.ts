@@ -5,86 +5,60 @@ import type { routeRequestSchema } from '../schemas/maps.js';
 
 type RouteInput = z.infer<typeof routeRequestSchema>;
 
-interface GoogleStep {
-  distanceMeters?: number;
-  duration?: string;
-  staticDuration?: string;
-  navigationInstruction?: { instructions?: string; maneuver?: string };
-  localizedValues?: { distance?: { text?: string }; duration?: { text?: string } };
+interface TomTomInstruction {
+  instruction?: string;
+  message?: string;
+  street?: string;
+  roadNumbers?: string[];
+  routeOffsetInMeters?: number;
+  travelTimeInSeconds?: number;
+  maneuver?: string;
+  combinedMessage?: string;
 }
-interface GoogleRoute {
-  distanceMeters?: number;
-  duration?: string;
-  staticDuration?: string;
-  description?: string;
-  polyline?: { encodedPolyline?: string };
-  legs?: Array<{ steps?: GoogleStep[] }>;
-}
-interface GoogleRoutesResponse extends GoogleApiErrorPayload { routes?: GoogleRoute[]; }
-interface GoogleApiErrorPayload {
-  error?: {
-    status?: string;
-    message?: string;
-    details?: Array<{ reason?: string; metadata?: Record<string, unknown> }>;
+interface TomTomRoute {
+  summary?: {
+    lengthInMeters?: number;
+    travelTimeInSeconds?: number;
+    trafficDelayInSeconds?: number;
   };
+  legs?: Array<{ points?: Array<{ latitude: number; longitude: number }> }>;
+  guidance?: { instructions?: TomTomInstruction[] };
+}
+interface TomTomRoutingResponse {
+  routes?: TomTomRoute[];
+  error?: { code?: string; description?: string };
 }
 
-export const describeGoogleRoutesFailure = (httpStatus: number, payload: GoogleApiErrorPayload | null): { code: string; message: string; statusCode: number } => {
-  const googleStatus = payload?.error?.status?.toUpperCase() ?? '';
-  const reasons = (payload?.error?.details ?? []).map((detail) => String(detail.reason ?? '')).join(' ').toUpperCase();
-
-  if (httpStatus === 401 || httpStatus === 403 || googleStatus === 'PERMISSION_DENIED' || /API_KEY|SERVICE_DISABLED|BILLING/.test(reasons)) {
+export const describeTomTomRoutingFailure = (httpStatus: number, payload: TomTomRoutingResponse | null): { code: string; message: string; statusCode: number } => {
+  const providerCode = (payload?.error?.code ?? '').toUpperCase();
+  if (httpStatus === 401 || httpStatus === 403 || providerCode.includes('KEY') || providerCode.includes('PERMISSION')) {
     return {
       code: 'ROUTES_API_CONFIGURATION_ERROR',
-      message: 'Google Routes API rejected the server key. Check that Routes API is enabled, billing is active, and the server key is allowed to use Routes API.',
+      message: 'TomTom Routing API rejected the server key. Check the key and enabled Routing API products.',
       statusCode: 502,
     };
   }
-  if (httpStatus === 429 || googleStatus === 'RESOURCE_EXHAUSTED') {
+  if (httpStatus === 429 || providerCode.includes('THROTT')) {
     return {
       code: 'ROUTES_API_QUOTA_EXCEEDED',
-      message: 'Google Routes API quota or rate limit was reached. Check Google Cloud quotas and billing, then retry.',
+      message: 'TomTom Routing API quota or rate limit was reached. Check your TomTom plan and then retry.',
       statusCode: 503,
     };
   }
-  if (httpStatus === 400 || googleStatus === 'INVALID_ARGUMENT') {
+  if (httpStatus === 400 || providerCode.includes('INVALID')) {
     return {
       code: 'ROUTES_API_INVALID_REQUEST',
-      message: 'Google Routes API rejected the route request. Check the selected travel mode and origin/destination coordinates.',
+      message: 'TomTom Routing API rejected the route request. Check the selected travel mode and coordinates.',
       statusCode: 400,
     };
   }
   return {
     code: 'ROUTE_PROVIDER_UNAVAILABLE',
-    message: 'Google Routes could not calculate a route right now. Check server connectivity and Google Maps Platform status, then retry.',
+    message: 'TomTom Routing could not calculate a route right now. Check server connectivity and TomTom status, then retry.',
     statusCode: 502,
   };
 };
 
-
-const decodePolyline = (encoded: string): Array<{ latitude: number; longitude: number }> => {
-  const points: Array<{ latitude: number; longitude: number }> = [];
-  let index = 0;
-  let latitude = 0;
-  let longitude = 0;
-  while (index < encoded.length) {
-    let result = 0;
-    let shift = 0;
-    let byte = 0;
-    do { byte = encoded.charCodeAt(index++) - 63; result |= (byte & 0x1f) << shift; shift += 5; } while (byte >= 0x20);
-    latitude += (result & 1) ? ~(result >> 1) : result >> 1;
-    result = 0; shift = 0;
-    do { byte = encoded.charCodeAt(index++) - 63; result |= (byte & 0x1f) << shift; shift += 5; } while (byte >= 0x20);
-    longitude += (result & 1) ? ~(result >> 1) : result >> 1;
-    points.push({ latitude: latitude / 1e5, longitude: longitude / 1e5 });
-  }
-  return points;
-};
-
-const secondsFromDuration = (value?: string): number => {
-  const match = value?.match(/^(\d+(?:\.\d+)?)s$/);
-  return match ? Number(match[1]) : 0;
-};
 
 const trafficCondition = (durationSeconds: number, staticSeconds: number): 'LIGHT' | 'MODERATE' | 'HEAVY' | 'UNKNOWN' => {
   if (!durationSeconds || !staticSeconds) return 'UNKNOWN';
@@ -194,85 +168,210 @@ const buildFallbackRoute = (
   };
 };
 
-export const calculateGoogleRoutes = async (input: RouteInput) => {
-  const apiKey = (env.GOOGLE_ROUTES_API_KEY || env.GOOGLE_MAPS_SERVER_API_KEY)?.trim();
+type RouteCalculationOptions = {
+  maxAlternatives?: number;
+  includeInstructions?: boolean;
+};
+
+type RouteResponsePayload = ReturnType<typeof buildFallbackRoute> | {
+  routes: Array<{
+    id: string;
+    distanceMeters: number;
+    durationSeconds: number;
+    distanceText: string;
+    durationText: string;
+    polyline: Array<{ latitude: number; longitude: number }>;
+    summary: string;
+    viaRoute?: string;
+    trafficCondition: 'LIGHT' | 'MODERATE' | 'HEAVY' | 'UNKNOWN';
+    recommended: boolean;
+    instructions: Array<{
+      id: string;
+      stepNumber: number;
+      maneuver: 'straight' | 'turn-right' | 'turn-left' | 'slight-right' | 'slight-left' | 'u-turn' | 'arrive';
+      instruction: string;
+      streetName: string;
+      distanceToNext: string;
+      remainingTime: string;
+      remainingDistance: string;
+    }>;
+  }>;
+  origin: RouteInput['origin'];
+  destination: RouteInput['destination'];
+  fetchedAt: string;
+  isFallback?: boolean;
+  fallbackReason?: string;
+  fallbackCode?: string;
+};
+
+const ROUTE_CACHE_TTL_MS = 60_000;
+const ROUTE_CACHE_MAX_ENTRIES = 250;
+const routeCache = new Map<string, { expiresAt: number; value: RouteResponsePayload }>();
+const inFlightRoutes = new Map<string, Promise<RouteResponsePayload>>();
+
+const routeCacheKey = (input: RouteInput, options: Required<RouteCalculationOptions>): string => [
+  input.origin.latitude.toFixed(4),
+  input.origin.longitude.toFixed(4),
+  input.destination.latitude.toFixed(4),
+  input.destination.longitude.toFixed(4),
+  input.travelMode ?? 'DRIVE',
+  options.maxAlternatives,
+  options.includeInstructions ? '1' : '0',
+].join(':');
+
+const getCachedRoute = (key: string): RouteResponsePayload | null => {
+  const entry = routeCache.get(key);
+  if (!entry) return null;
+  if (entry.expiresAt <= Date.now()) {
+    routeCache.delete(key);
+    return null;
+  }
+  return entry.value;
+};
+
+const setCachedRoute = (key: string, value: RouteResponsePayload): void => {
+  if (routeCache.size >= ROUTE_CACHE_MAX_ENTRIES) {
+    const oldestKey = routeCache.keys().next().value;
+    if (oldestKey !== undefined) routeCache.delete(oldestKey);
+  }
+  routeCache.set(key, { expiresAt: Date.now() + ROUTE_CACHE_TTL_MS, value });
+};
+
+export const calculateTomTomRoutes = async (
+  input: RouteInput,
+  options: RouteCalculationOptions = {},
+): Promise<RouteResponsePayload> => {
+  const apiKey = env.TOMTOM_API_KEY?.trim();
   if (!apiKey) {
-    return buildFallbackRoute(input, 'Server-side Google Maps key is not configured', 'MAPS_API_KEY_MISSING');
+    return buildFallbackRoute(input, 'Server-side TomTom API key is not configured', 'MAPS_API_KEY_MISSING');
   }
 
-  let response: Response;
-  try {
-    response = await fetch('https://routes.googleapis.com/directions/v2:computeRoutes', {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        'X-Goog-Api-Key': apiKey,
-        'X-Goog-FieldMask': 'routes.distanceMeters,routes.duration,routes.staticDuration,routes.description,routes.polyline.encodedPolyline,routes.legs.steps.distanceMeters,routes.legs.steps.staticDuration,routes.legs.steps.navigationInstruction,routes.legs.steps.localizedValues',
-      },
-      body: JSON.stringify({
-        origin: { location: { latLng: { latitude: input.origin.latitude, longitude: input.origin.longitude } } },
-        destination: { location: { latLng: { latitude: input.destination.latitude, longitude: input.destination.longitude } } },
-        travelMode: input.travelMode,
-        routingPreference: input.travelMode === 'DRIVE' || input.travelMode === 'TWO_WHEELER' ? input.routingPreference : undefined,
-        computeAlternativeRoutes: true,
-        languageCode: 'en-US',
-        units: 'METRIC',
-      }),
-    });
-  } catch {
-    return buildFallbackRoute(input, 'Google Routes could not be reached. Estimated route provided.', 'ROUTE_PROVIDER_UNAVAILABLE');
-  }
+  const normalizedOptions: Required<RouteCalculationOptions> = {
+    maxAlternatives: Math.max(0, Math.min(2, options.maxAlternatives ?? 2)),
+    includeInstructions: options.includeInstructions ?? true,
+  };
+  const cacheKey = routeCacheKey(input, normalizedOptions);
+  const cached = getCachedRoute(cacheKey);
+  if (cached) return cached;
 
-  const payload = await response.json().catch(() => null) as GoogleRoutesResponse | null;
-  if (!response.ok) {
-    const failure = describeGoogleRoutesFailure(response.status, payload);
-    if (failure.statusCode === 400) {
-      throw new AppError(failure.code, failure.message, failure.statusCode);
+  const existingInFlight = inFlightRoutes.get(cacheKey);
+  if (existingInFlight) return existingInFlight;
+
+  const requestPromise = (async (): Promise<RouteResponsePayload> => {
+    let response: Response;
+    try {
+      const locations = `${input.origin.latitude},${input.origin.longitude}:${input.destination.latitude},${input.destination.longitude}`;
+      const travelMode = input.travelMode === 'TWO_WHEELER' ? 'bicycle' : 'car';
+      const params = new URLSearchParams({
+        key: apiKey,
+        routeType: 'fastest',
+        travelMode,
+        traffic: 'true',
+        language: 'en-US',
+      });
+      if (normalizedOptions.includeInstructions) {
+        params.set('instructionsType', 'text');
+      }
+      if (normalizedOptions.maxAlternatives > 0) {
+        params.set('maxAlternatives', String(normalizedOptions.maxAlternatives));
+      }
+      response = await fetch(`https://api.tomtom.com/routing/1/calculateRoute/${locations}/json?${params}`, {
+        signal: AbortSignal.timeout(8000),
+      });
+    } catch {
+      return buildFallbackRoute(input, 'TomTom Routing could not be reached. Estimated route provided.', 'ROUTE_PROVIDER_UNAVAILABLE');
     }
-    return buildFallbackRoute(input, failure.message, failure.code);
-  }
-  if (!payload?.routes?.length) {
-    return buildFallbackRoute(input, 'No Google road route found. Estimated direct route provided.', 'ROUTE_NOT_FOUND');
-  }
 
-  const routes = payload.routes.map((route, index) => {
-    const distanceMeters = route.distanceMeters ?? 0;
-    const durationSeconds = secondsFromDuration(route.duration);
-    const staticSeconds = secondsFromDuration(route.staticDuration);
-    const steps = route.legs?.flatMap((leg) => leg.steps ?? []) ?? [];
-    let remainingSeconds = durationSeconds;
-    let remainingMeters = distanceMeters;
-    const instructions = steps.map((step, stepIndex) => {
-      const stepMeters = step.distanceMeters ?? 0;
-      const previousStep = stepIndex > 0 ? steps[stepIndex - 1] : undefined;
-      const stepDuration = previousStep?.staticDuration || previousStep?.duration;
-      remainingSeconds = Math.max(0, remainingSeconds - secondsFromDuration(stepDuration));
-      remainingMeters = Math.max(0, remainingMeters - (previousStep?.distanceMeters ?? 0));
+    const payload = await response.json().catch(() => null) as TomTomRoutingResponse | null;
+    if (!response.ok) {
+      const failure = describeTomTomRoutingFailure(response.status, payload);
+      if (failure.statusCode === 400) {
+        throw new AppError(failure.code, failure.message, failure.statusCode);
+      }
+      return buildFallbackRoute(input, failure.message, failure.code);
+    }
+    if (!payload?.routes?.length) {
+      return buildFallbackRoute(input, 'No TomTom road route found. Estimated direct route provided.', 'ROUTE_NOT_FOUND');
+    }
+
+    const routes = payload.routes.map((route, index) => {
+      const distanceMeters = route.summary?.lengthInMeters ?? 0;
+      const durationSeconds = route.summary?.travelTimeInSeconds ?? 0;
+      const trafficDelaySeconds = route.summary?.trafficDelayInSeconds ?? 0;
+      const staticSeconds = Math.max(0, durationSeconds - trafficDelaySeconds);
+      const polyline = route.legs?.flatMap((leg) => leg.points ?? []) ?? [];
+      const guidance = route.guidance?.instructions ?? [];
+      let remainingSeconds = durationSeconds;
+      let remainingMeters = distanceMeters;
+      const instructions = guidance.map((step, stepIndex) => {
+        const stepMeters = Math.max(0, (guidance[stepIndex + 1]?.routeOffsetInMeters ?? distanceMeters) - (step.routeOffsetInMeters ?? 0));
+        const stepDuration = step.travelTimeInSeconds ?? 0;
+        remainingSeconds = Math.max(0, remainingSeconds - stepDuration);
+        remainingMeters = Math.max(0, remainingMeters - stepMeters);
+        const text = step.combinedMessage ?? step.instruction ?? 'Continue';
+        return {
+          id: 'step-' + index + '-' + stepIndex,
+          stepNumber: stepIndex + 1,
+          maneuver: maneuver(step.maneuver),
+          instruction: text,
+          streetName: text,
+          distanceToNext: formatDistance(stepMeters),
+          remainingTime: formatDuration(Math.max(0, remainingSeconds)),
+          remainingDistance: formatDistance(Math.max(0, remainingMeters)),
+        };
+      });
+
+      const roadMeters = new Map<string, number>();
+      guidance.forEach((step, stepIndex) => {
+        const stepMeters = Math.max(0, (guidance[stepIndex + 1]?.routeOffsetInMeters ?? distanceMeters) - (step.routeOffsetInMeters ?? 0));
+        const roadName = step.street?.trim() || step.roadNumbers?.[0]?.trim();
+        if (roadName && !/^unnamed/i.test(roadName)) {
+          roadMeters.set(roadName, (roadMeters.get(roadName) ?? 0) + stepMeters);
+        }
+      });
+      const topRoads = [...roadMeters.entries()]
+        .sort((a, b) => b[1] - a[1])
+        .slice(0, 2)
+        .map(([name]) => name);
+      const viaRoute = topRoads.length > 0 ? `via ${topRoads.join(' & ')}` : undefined;
+
+      const condition = trafficCondition(durationSeconds, staticSeconds);
+      const delayMinutes = Math.round(trafficDelaySeconds / 60);
+      const trafficLabel = condition === 'HEAVY'
+        ? delayMinutes > 0 ? `Heavy traffic (+${delayMinutes} min)` : 'Heavy traffic'
+        : condition === 'MODERATE'
+          ? delayMinutes > 0 ? `Moderate traffic (+${delayMinutes} min)` : 'Moderate traffic'
+          : 'Light traffic';
+
       return {
-        id: 'step-' + index + '-' + stepIndex,
-        stepNumber: stepIndex + 1,
-        maneuver: maneuver(step.navigationInstruction?.maneuver),
-        instruction: step.navigationInstruction?.instructions ?? 'Continue',
-        streetName: step.navigationInstruction?.instructions ?? 'Route',
-        distanceToNext: step.localizedValues?.distance?.text ?? formatDistance(stepMeters),
-        remainingTime: formatDuration(Math.max(0, remainingSeconds)),
-        remainingDistance: formatDistance(Math.max(0, remainingMeters)),
+        id: 'tomtom-route-' + index,
+        distanceMeters,
+        durationSeconds,
+        distanceText: formatDistance(distanceMeters),
+        durationText: formatDuration(durationSeconds),
+        polyline,
+        viaRoute,
+        summary: viaRoute ? `${viaRoute} · ${trafficLabel}` : (index === 0 ? `Fastest · ${trafficLabel}` : `Alternative · ${trafficLabel}`),
+        trafficCondition: condition,
+        recommended: index === 0,
+        instructions,
       };
-    });
+    }).sort((a, b) => a.distanceMeters - b.distanceMeters || a.durationSeconds - b.durationSeconds);
 
-    return {
-      id: 'google-route-' + index,
-      distanceMeters,
-      durationSeconds,
-      distanceText: formatDistance(distanceMeters),
-      durationText: formatDuration(durationSeconds),
-      polyline: decodePolyline(route.polyline?.encodedPolyline ?? ''),
-      summary: route.description ?? 'Google route',
-      trafficCondition: trafficCondition(durationSeconds, staticSeconds),
-      recommended: index === 0,
-      instructions,
+    const result: RouteResponsePayload = {
+      routes,
+      origin: input.origin,
+      destination: input.destination,
+      fetchedAt: new Date().toISOString(),
     };
-  });
+    setCachedRoute(cacheKey, result);
+    return result;
+  })();
 
-  return { routes, origin: input.origin, destination: input.destination, fetchedAt: new Date().toISOString() };
+  inFlightRoutes.set(cacheKey, requestPromise);
+  try {
+    return await requestPromise;
+  } finally {
+    inFlightRoutes.delete(cacheKey);
+  }
 };

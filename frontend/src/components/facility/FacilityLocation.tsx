@@ -34,7 +34,7 @@ export const FacilityLocation = ({ facility, userLocation, className = '' }: Fac
                 : 'bg-white/[0.04] text-zinc-400 border border-white/10'
             }`}
           >
-            {route ? 'Google High-Speed Route' : 'Route Calculating'}
+            {route ? 'TomTom High-Speed Route' : 'Route Calculating'}
           </span>
         </div>
 
@@ -54,7 +54,7 @@ export const FacilityLocation = ({ facility, userLocation, className = '' }: Fac
           ) : (
             <div className="text-zinc-400 text-xs">
               {isLoading
-                ? 'Calculating Google Route…'
+                ? 'Calculating TomTom Route…'
                 : isError
                 ? 'Route could not be calculated.'
                 : 'Allow location access for live route.'}
@@ -74,7 +74,6 @@ export const FacilityLocation = ({ facility, userLocation, className = '' }: Fac
         </div>
       </div>
 
-      {/* Embedded Native Google Maps Viewport with Dark Glass Frame & darkMapStyle */}
       <div className="border border-white/10 rounded-2xl overflow-hidden shadow-2xl h-[320px] lg:h-[400px] relative bg-[#070709]">
         {hasCoordinates && typeof latitude === 'number' && typeof longitude === 'number' ? (
           <MapView

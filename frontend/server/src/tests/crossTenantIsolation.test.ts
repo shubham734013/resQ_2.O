@@ -696,6 +696,8 @@ describe('DATA-01C.3: Cross-Tenant Isolation and Emergency Workflow Verification
       const trip = await ambulanceOperationsService.getDriverTrip(driverAId, trip1Id);
       assert.equal(trip.id, trip1Id);
       assert.equal(trip.driverId, driverAId);
+      assert.equal(trip.request.id, emergency1Id);
+      assert.ok(trip.request.requestCode);
     });
 
     it('blocks Driver A from accessing Driver B trip (fails closed with 404)', async () => {

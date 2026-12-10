@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { X, AlertCircle, CheckCircle2, Send, ShieldAlert, Clock, Building2 } from 'lucide-react';
 import type { Facility } from '../../types/facility';
 import { useCreateCareRequest } from '../../hooks/useHospitalCareRequests';
@@ -15,6 +15,20 @@ interface CareRequestModalProps {
 export const CareRequestModal = ({ facility, isOpen, onClose }: CareRequestModalProps) => {
   const navigate = useNavigate();
   const createMutation = useCreateCareRequest();
+
+  useEffect(() => {
+    if (!isOpen) return;
+
+    const previousBodyOverflow = document.body.style.overflow;
+    const previousDocumentOverflow = document.documentElement.style.overflow;
+    document.body.style.overflow = 'hidden';
+    document.documentElement.style.overflow = 'hidden';
+
+    return () => {
+      document.body.style.overflow = previousBodyOverflow;
+      document.documentElement.style.overflow = previousDocumentOverflow;
+    };
+  }, [isOpen]);
 
   const availableDepts = facility.departments && facility.departments.length > 0
     ? facility.departments
@@ -69,36 +83,36 @@ export const CareRequestModal = ({ facility, isOpen, onClose }: CareRequestModal
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/60 backdrop-blur-xs">
-      <div className="relative w-full max-w-lg bg-white rounded-2xl shadow-2xl border border-slate-200 overflow-hidden flex flex-col max-h-[90vh]">
+    <div className="fixed inset-0 z-50 flex items-center justify-center overflow-y-auto overscroll-contain p-4 bg-black/75 backdrop-blur-md">
+      <div className="relative my-auto flex max-h-[90dvh] min-h-0 w-full max-w-lg flex-col overflow-hidden rounded-2xl border border-white/10 bg-zinc-950 shadow-2xl">
         {/* Header */}
-        <div className="flex items-center justify-between px-6 py-4 border-b border-slate-100 bg-slate-50">
+        <div className="flex shrink-0 items-center justify-between border-b border-white/10 bg-zinc-900/90 px-5 py-4 sm:px-6">
           <div className="flex items-center gap-2.5">
-            <div className="w-9 h-9 rounded-xl bg-blue-100 text-blue-700 flex items-center justify-center">
-              <Building2 className="w-5 h-5" />
+            <div className="flex h-9 w-9 items-center justify-center rounded-xl border border-indigo-500/20 bg-indigo-500/10 text-indigo-300">
+              <Building2 className="h-5 w-5" />
             </div>
             <div>
-              <h2 className="text-base font-semibold text-slate-900">Ask the hospital for care</h2>
-              <p className="text-xs text-slate-500 truncate max-w-xs">{facility.name}</p>
+              <h2 className="text-base font-semibold text-zinc-100">Ask the hospital for care</h2>
+              <p className="max-w-xs truncate text-xs text-zinc-400">{facility.name}</p>
             </div>
           </div>
           <button
             onClick={handleReset}
-            className="p-1.5 rounded-lg text-slate-400 hover:text-slate-600 hover:bg-slate-200/50 transition-colors"
+            className="rounded-lg p-1.5 text-zinc-400 transition-colors hover:bg-white/[0.06] hover:text-white"
             aria-label="Close"
           >
-            <X className="w-5 h-5" />
+            <X className="h-5 w-5" />
           </button>
         </div>
 
         {/* Content */}
-        <div className="p-6 overflow-y-auto space-y-5">
+        <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain p-4 sm:p-6 space-y-5">
           {/* Emergency Safety Banner */}
-          <div className="p-3 bg-amber-50 border border-amber-200 rounded-xl flex items-start gap-3 text-xs text-amber-900">
-            <AlertCircle className="w-4 h-4 text-amber-600 shrink-0 mt-0.5" />
+          <div className="flex items-start gap-3 rounded-xl border border-amber-500/20 bg-amber-500/10 p-3 text-xs text-amber-200">
+            <AlertCircle className="mt-0.5 h-4 w-4 shrink-0 text-amber-300" />
             <div className="space-y-0.5">
               <span className="font-semibold">For non-emergency care</span>
-              <p className="text-[11px] text-amber-800 leading-relaxed">
+              <p className="text-[11px] leading-relaxed text-amber-200/80">
                 Use this form for regular care only. For a serious emergency, call 112 now.
               </p>
             </div>
@@ -107,28 +121,28 @@ export const CareRequestModal = ({ facility, isOpen, onClose }: CareRequestModal
           {createdReferenceId ? (
             /* Success Receipt */
             <div className="text-center py-6 space-y-4">
-              <div className="w-14 h-14 bg-emerald-100 text-emerald-600 rounded-full flex items-center justify-center mx-auto">
-                <CheckCircle2 className="w-8 h-8" />
+              <div className="mx-auto flex h-14 w-14 items-center justify-center rounded-full border border-emerald-500/20 bg-emerald-500/10 text-emerald-300">
+                <CheckCircle2 className="h-8 w-8" />
               </div>
               <div className="space-y-1">
-                <h3 className="text-lg font-bold text-slate-900">Request sent</h3>
-                <p className="text-xs text-slate-500">
+                <h3 className="text-lg font-bold text-zinc-100">Request sent</h3>
+                <p className="text-xs text-zinc-400">
                   {facility.name} received your request. It has not been accepted yet.
                 </p>
               </div>
 
-              <div className="bg-slate-50 border border-slate-200 rounded-xl p-4 max-w-sm mx-auto space-y-2 text-left">
+              <div className="mx-auto max-w-sm space-y-2 rounded-xl border border-white/10 bg-white/[0.03] p-4 text-left">
                 <div className="flex justify-between items-center text-xs">
-                  <span className="text-slate-500">Request number:</span>
-                  <span className="font-mono font-bold text-slate-800">{createdReferenceId}</span>
+                  <span className="text-zinc-400">Request number:</span>
+                  <span className="font-mono font-bold text-zinc-100">{createdReferenceId}</span>
                 </div>
                 <div className="flex justify-between items-center text-xs">
-                  <span className="text-slate-500">Department:</span>
-                  <span className="font-medium text-slate-800">{department}</span>
+                  <span className="text-zinc-400">Department:</span>
+                  <span className="font-medium text-zinc-100">{department}</span>
                 </div>
                 <div className="flex justify-between items-center text-xs">
-                  <span className="text-slate-500">Status:</span>
-                  <span className="px-2 py-0.5 text-[10px] font-semibold bg-amber-100 text-amber-800 rounded-full">Waiting for the hospital</span>
+                  <span className="text-zinc-400">Status:</span>
+                  <span className="rounded-full border border-amber-500/20 bg-amber-500/10 px-2 py-0.5 text-[10px] font-semibold text-amber-300">Waiting for the hospital</span>
                 </div>
               </div>
 
@@ -152,19 +166,19 @@ export const CareRequestModal = ({ facility, isOpen, onClose }: CareRequestModal
             /* Request Form */
             <form onSubmit={handleSubmit} className="space-y-4">
               {errorMessage && (
-                <div className="p-3 bg-rose-50 border border-rose-200 rounded-xl text-xs text-rose-800 flex items-center gap-2">
-                  <ShieldAlert className="w-4 h-4 text-rose-600 shrink-0" />
+                <div className="flex items-center gap-2 rounded-xl border border-rose-500/20 bg-rose-500/10 p-3 text-xs text-rose-300">
+                  <ShieldAlert className="h-4 w-4 shrink-0 text-rose-400" />
                   <span>{errorMessage}</span>
                 </div>
               )}
 
               {/* Department */}
               <div className="space-y-1.5">
-                <label className="text-xs font-semibold text-slate-700">Department</label>
+                <label className="text-xs font-semibold text-zinc-300">Department</label>
                 <select
                   value={department}
                   onChange={(e) => setDepartment(e.target.value)}
-                  className="w-full h-10 px-3 text-sm bg-white border border-slate-200 rounded-xl outline-none focus:border-blue-500 focus:ring-2 focus:ring-blue-100"
+                  className="h-10 w-full rounded-xl border border-white/10 bg-zinc-900 px-3 text-sm text-zinc-100 outline-none transition focus:border-indigo-400 focus:ring-2 focus:ring-indigo-500/15 [color-scheme:dark]"
                 >
                   {availableDepts.map((d) => (
                     <option key={d} value={d}>
@@ -176,11 +190,11 @@ export const CareRequestModal = ({ facility, isOpen, onClose }: CareRequestModal
 
               {/* Request Type */}
               <div className="space-y-1.5">
-                <label className="text-xs font-semibold text-slate-700">Type of visit</label>
+                <label className="text-xs font-semibold text-zinc-300">Type of visit</label>
                 <select
                   value={requestType}
                   onChange={(e) => setRequestType(e.target.value as CareRequestType)}
-                  className="w-full h-10 px-3 text-sm bg-white border border-slate-200 rounded-xl outline-none focus:border-blue-500 focus:ring-2 focus:ring-blue-100"
+                  className="h-10 w-full rounded-xl border border-white/10 bg-zinc-900 px-3 text-sm text-zinc-100 outline-none transition focus:border-indigo-400 focus:ring-2 focus:ring-indigo-500/15 [color-scheme:dark]"
                 >
                   <option value="GENERAL_CONSULTATION">General visit</option>
                   <option value="SPECIALIST_CONSULTATION">Visit with a doctor for one type of care</option>
@@ -193,13 +207,13 @@ export const CareRequestModal = ({ facility, isOpen, onClose }: CareRequestModal
 
               {/* Reason for Visit */}
               <div className="space-y-1.5">
-                <label className="text-xs font-semibold text-slate-700">Why are you asking?</label>
+                <label className="text-xs font-semibold text-zinc-300">Why are you asking?</label>
                 <textarea
                   value={visitReason}
                   onChange={(e) => setVisitReason(e.target.value)}
                   rows={3}
                   placeholder="Tell us what you need. For non-emergency care only…"
-                  className="w-full p-3 text-sm bg-white border border-slate-200 rounded-xl outline-none focus:border-blue-500 focus:ring-2 focus:ring-blue-100 resize-none"
+                  className="w-full resize-none rounded-xl border border-white/10 bg-white/[0.03] p-3 text-sm text-zinc-100 outline-none transition placeholder:text-zinc-500 focus:border-indigo-400 focus:ring-2 focus:ring-indigo-500/15"
                   required
                 />
               </div>
@@ -207,14 +221,14 @@ export const CareRequestModal = ({ facility, isOpen, onClose }: CareRequestModal
               {/* Preferred Timing & Contact Preference Grid */}
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                 <div className="space-y-1.5">
-                  <label className="text-xs font-semibold text-slate-700 flex items-center gap-1">
-                    <Clock className="w-3.5 h-3.5 text-slate-400" />
+                  <label className="flex items-center gap-1 text-xs font-semibold text-zinc-300">
+                    <Clock className="h-3.5 w-3.5 text-zinc-400" />
                     <span>Best time</span>
                   </label>
                   <select
                     value={preferredTiming}
                     onChange={(e) => setPreferredTiming(e.target.value as PreferredTiming)}
-                    className="w-full h-10 px-3 text-xs bg-white border border-slate-200 rounded-xl outline-none focus:border-blue-500"
+                    className="h-10 w-full rounded-xl border border-white/10 bg-zinc-900 px-3 text-xs text-zinc-100 outline-none transition focus:border-indigo-400 focus:ring-2 focus:ring-indigo-500/15 [color-scheme:dark]"
                   >
                     <option value="FLEXIBLE">Any time</option>
                     <option value="MORNING">Morning (9:00 am–12:00 pm)</option>
@@ -224,11 +238,11 @@ export const CareRequestModal = ({ facility, isOpen, onClose }: CareRequestModal
                 </div>
 
                 <div className="space-y-1.5">
-                  <label className="text-xs font-semibold text-slate-700">How should we contact you?</label>
+                  <label className="text-xs font-semibold text-zinc-300">How should we contact you?</label>
                   <select
                     value={contactPreference}
                     onChange={(e) => setContactPreference(e.target.value as ContactPreference)}
-                    className="w-full h-10 px-3 text-xs bg-white border border-slate-200 rounded-xl outline-none focus:border-blue-500"
+                    className="h-10 w-full rounded-xl border border-white/10 bg-zinc-900 px-3 text-xs text-zinc-100 outline-none transition focus:border-indigo-400 focus:ring-2 focus:ring-indigo-500/15 [color-scheme:dark]"
                   >
                     <option value="IN_APP">App alert</option>
                     <option value="PHONE">Phone call</option>
@@ -238,7 +252,7 @@ export const CareRequestModal = ({ facility, isOpen, onClose }: CareRequestModal
                 </div>
               </div>
 
-              <div className="pt-2 flex justify-end gap-2 border-t border-slate-100">
+              <div className="flex justify-end gap-2 border-t border-white/10 pt-4">
                 <Button variant="secondary" size="md" onClick={onClose} type="button">
                   Cancel
                 </Button>

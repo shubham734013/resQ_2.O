@@ -64,7 +64,7 @@ export const FacilityHeader = ({
         {facility.emergencyAvailable ? (
           <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-mono font-bold bg-rose-500/10 text-rose-300 border border-rose-500/20">
             <Flame className="w-3.5 h-3.5 text-rose-400 animate-pulse" />
-            24/7 Emergency Available
+            Emergency Available
           </span>
         ) : (
           <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-mono font-medium bg-amber-500/10 text-amber-300 border border-amber-500/20">
@@ -86,9 +86,6 @@ export const FacilityHeader = ({
           <h1 className="text-2xl sm:text-3xl font-light text-zinc-100 tracking-tight leading-tight">
             {facility.name}
           </h1>
-          <p className="text-xs sm:text-sm text-zinc-400 font-medium">
-            {facility.type}
-          </p>
         </div>
 
         {/* Distance & Travel Time Stat Card */}

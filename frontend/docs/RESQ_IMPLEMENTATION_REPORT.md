@@ -173,7 +173,22 @@ Citizens needed the capability to send non-emergency requests directly to a spec
 
 ---
 
-## 7. Summary of Changed and Added Files
+## 7. Individual Hospital Staff Authentication (Source-Only Pass)
+
+### Implemented
+
+- Staff are invited in `INVITED` status; a single-use, hashed activation token expires after 24 hours. Activation sets a bcrypt password, and invitation/reset URLs carry tokens in URL fragments rather than request query strings.
+- Staff sign in with their hospital registration number, work email, and password. Refresh sessions are staff-specific, stored as token hashes, rotated atomically, and revoked on logout, password reset, MFA changes, or suspension.
+- Optional TOTP MFA uses an encrypted secret, one-time recovery-code hashes, atomic replay/recovery-code consumption, short-lived one-use login challenges, and session revocation when MFA changes.
+- Hospital staff role permissions are server-enforced across the mapped hospital, care-request, appointment, and real-time tracking routes. Unknown mapped hospital actions fail closed. Department assignments are checked against the owning hospital.
+- Hospital administrators can update role-scoped permissions, suspend/reactivate accounts, resend invitations, reset staff MFA, and inspect persisted staff activity records. Socket connections are disconnected when staff permissions or authentication state change.
+- Frontend paths provide staff login, activation, password recovery, MFA enrollment, role/permission editing, shift status, suspension, invitation resend, and activity history.
+
+### Validation status
+
+Focused integration assertions were added to `server/src/tests/hospitalCommandUpgrade.test.ts` for invitation activation, permission boundaries, one-use refresh, MFA replay protection, and suspension revocation. They were **not run**: this pass was explicitly source-only and no dedicated OS sandbox was available. Treat this feature as source-implemented but runtime-unverified; do not infer production readiness from the source changes alone.
+
+## 8. Summary of Changed and Added Files
 
 | File Path | Nature of Change | Purpose |
 | :--- | :--- | :--- |

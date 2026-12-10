@@ -133,14 +133,14 @@ describe('ambulance driver registration schema validation', () => {
 describe('hospital coordinate enrichment validation', () => {
   it('enrichHospitalCoordinates function exists and handles empty key without fabricating coordinates', async () => {
     assert.equal(typeof enrichHospitalCoordinates, 'function');
-    const prevKey = process.env.GOOGLE_GEOCODING_API_KEY;
+    const prevKey = process.env.TOMTOM_API_KEY;
     try {
-      process.env.GOOGLE_GEOCODING_API_KEY = '';
+      process.env.TOMTOM_API_KEY = '';
       const result = await enrichHospitalCoordinates({ dryRun: true });
       assert.equal(result.dryRun, true);
       assert.equal(result.enriched, 0);
     } finally {
-      process.env.GOOGLE_GEOCODING_API_KEY = prevKey;
+      process.env.TOMTOM_API_KEY = prevKey;
     }
   });
 });

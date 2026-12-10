@@ -9,16 +9,24 @@ export const DriverProfilePage = () => {
     queryKey: ['ambulance-driver', 'profile'],
     queryFn: ambulanceDriverApi.getProfile,
   });
+  const status = useQuery({
+    queryKey: ['ambulance-driver', 'status'],
+    queryFn: ambulanceDriverApi.getStatus,
+  });
 
   const p = profile.data;
-  const fullName = p?.fullName || user?.name || 'Rajesh Sharma';
-  const initials = fullName
-    .split(' ')
-    .filter(Boolean)
-    .map((w: string) => w[0])
-    .slice(0, 2)
-    .join('')
-    .toUpperCase() || 'DR';
+  const fullName = p?.fullName || user?.name || '—';
+  const initials = fullName === '—'
+    ? 'DR'
+    : fullName
+        .split(' ')
+        .filter(Boolean)
+        .map((w: string) => w[0])
+        .slice(0, 2)
+        .join('')
+        .toUpperCase() || 'DR';
+  const licenseStatus = p?.licenseVerificationStatus || status.data?.licenseVerificationStatus || 'PENDING';
+  const accountStatus = p?.accountStatus || status.data?.accountStatus || 'PENDING';
 
   return (
     <div className="p-4 sm:p-6 lg:p-8 max-w-4xl mx-auto w-full space-y-6 font-sans">
@@ -40,17 +48,29 @@ export const DriverProfilePage = () => {
           </div>
           <div className="space-y-1.5 flex-1 min-w-0">
             <h2 className="text-xl font-semibold text-zinc-100 tracking-tight truncate">{fullName}</h2>
-            <p className="text-xs font-mono text-zinc-400 truncate">{p?.email || user?.email || 'driver@resq.ambulance'}</p>
+            <p className="text-xs font-mono text-zinc-400 truncate">{p?.email || user?.email || '—'}</p>
             
             {/* Verification Badges */}
             <div className="pt-2 flex flex-wrap items-center gap-2.5">
-              <span className="bg-emerald-500/10 text-emerald-300 border border-emerald-500/20 px-3 py-1 rounded-full text-xs font-mono flex items-center gap-2">
-                <span className="h-1.5 w-1.5 rounded-full bg-emerald-400 animate-pulse" />
-                Commercial EMT license
+              <span
+                className={`px-3 py-1 rounded-full text-xs font-mono flex items-center gap-2 border ${
+                  licenseStatus === 'VERIFIED'
+                    ? 'bg-emerald-500/10 text-emerald-300 border-emerald-500/20'
+                    : 'bg-amber-500/10 text-amber-300 border-amber-500/20'
+                }`}
+              >
+                <span className={`h-1.5 w-1.5 rounded-full ${licenseStatus === 'VERIFIED' ? 'bg-emerald-400 animate-pulse' : 'bg-amber-400'}`} />
+                License: {licenseStatus}
               </span>
-              <span className="bg-emerald-500/10 text-emerald-300 border border-emerald-500/20 px-3 py-1 rounded-full text-xs font-mono flex items-center gap-2">
-                <span className="h-1.5 w-1.5 rounded-full bg-emerald-400" />
-                ABDM Registry verified
+              <span
+                className={`px-3 py-1 rounded-full text-xs font-mono flex items-center gap-2 border ${
+                  accountStatus === 'ACTIVE'
+                    ? 'bg-emerald-500/10 text-emerald-300 border-emerald-500/20'
+                    : 'bg-zinc-500/10 text-zinc-300 border-white/10'
+                }`}
+              >
+                <span className={`h-1.5 w-1.5 rounded-full ${accountStatus === 'ACTIVE' ? 'bg-emerald-400' : 'bg-zinc-400'}`} />
+                Account: {accountStatus}
               </span>
             </div>
           </div>
@@ -64,7 +84,7 @@ export const DriverProfilePage = () => {
             </div>
             <div>
               <p className="text-zinc-400 text-xs font-mono">Phone</p>
-              <p className="mt-1 text-zinc-100 font-medium text-sm">{p?.phone || user?.phone || '+91 98765 43210'}</p>
+              <p className="mt-1 text-zinc-100 font-medium text-sm">{p?.phone || user?.phone || '—'}</p>
             </div>
           </div>
 
@@ -74,7 +94,7 @@ export const DriverProfilePage = () => {
             </div>
             <div>
               <p className="text-zinc-400 text-xs font-mono">License number</p>
-              <p className="mt-1 text-zinc-100 font-medium text-sm font-mono">{p?.licenseNumber || user?.licenseNumber || 'RJ-14-2022-EMT-8891'}</p>
+              <p className="mt-1 text-zinc-100 font-medium text-sm font-mono">{p?.licenseNumber || user?.licenseNumber || '—'}</p>
             </div>
           </div>
 
@@ -84,7 +104,7 @@ export const DriverProfilePage = () => {
             </div>
             <div>
               <p className="text-zinc-400 text-xs font-mono">Company</p>
-              <p className="mt-1 text-zinc-100 font-medium text-sm">{user?.providerName || 'Jaipur Emergency Fleet Services'}</p>
+              <p className="mt-1 text-zinc-100 font-medium text-sm">{user?.providerName || '—'}</p>
             </div>
           </div>
 
@@ -94,7 +114,7 @@ export const DriverProfilePage = () => {
             </div>
             <div>
               <p className="text-zinc-400 text-xs font-mono">Ambulance number</p>
-              <p className="mt-1 text-rose-300 font-medium text-sm font-mono">{user?.assignedAmbulanceVehicleNumber || 'RJ-14-EA-1001'}</p>
+              <p className="mt-1 text-rose-300 font-medium text-sm font-mono">{status.data?.assignedAmbulance?.registrationNumber || user?.assignedAmbulanceVehicleNumber || 'Unassigned'}</p>
             </div>
           </div>
         </div>

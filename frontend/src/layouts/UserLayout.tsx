@@ -19,10 +19,15 @@ import {
   HeartPulse,
   RefreshCw,
   Shield,
-  Settings,
+  Users,
+  FileText,
+  HeartHandshake,
+  LifeBuoy,
+  CalendarClock,
 } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 import { useLocationState } from '../hooks/useLocationState';
+import { MobileBottomNav } from '../components/mobile/MobileBottomNav';
 import { ROUTES } from '../routes/routePaths';
 
 interface UserNavItem {
@@ -36,13 +41,20 @@ interface UserNavItem {
 // ─── Nav items matching the reference architecture ─────────────────────────
 const userNavItems: UserNavItem[] = [
   { label: 'Home', path: ROUTES.USER.DASHBOARD, icon: LayoutDashboard },
-  { label: 'Emergency help', path: ROUTES.USER.EMERGENCY, icon: AlertTriangle, isEmergency: true },
+  { label: 'Quick SOS', path: ROUTES.USER.SOS, icon: AlertTriangle, isEmergency: true },
+  { label: 'Emergency help', path: ROUTES.USER.EMERGENCY, icon: Shield, isEmergency: true },
   { label: 'Find an ambulance', path: ROUTES.USER.AMBULANCES, icon: Ambulance },
+  { label: 'Schedule transport', path: ROUTES.USER.AMBULANCES_BOOK, icon: CalendarClock },
   { label: 'Find hospitals', path: ROUTES.USER.HOSPITALS, icon: Building2 },
   { label: 'Appointments', path: ROUTES.USER.APPOINTMENTS, icon: Calendar },
   { label: 'Care requests', path: ROUTES.USER.REQUESTS, icon: Heart },
+  { label: 'Family care', path: ROUTES.USER.FAMILY, icon: Users },
+  { label: 'Medical ID', path: ROUTES.USER.MEDICAL_ID, icon: HeartPulse },
+  { label: 'Medical docs', path: ROUTES.USER.MEDICAL_DOCUMENTS, icon: FileText },
+  { label: 'Emergency contacts', path: ROUTES.USER.EMERGENCY_CONTACTS, icon: HeartHandshake },
   { label: 'Saved places', path: ROUTES.USER.SAVED, icon: Bookmark },
   { label: 'Notifications', path: ROUTES.USER.NOTIFICATIONS, icon: Bell },
+  { label: 'Support', path: ROUTES.USER.SUPPORT, icon: LifeBuoy },
   { label: 'Profile', path: ROUTES.USER.PROFILE, icon: User },
 ];
 
@@ -112,7 +124,7 @@ export const UserLayout = () => {
           <NavLink
             key={`${path}-${label}`}
             to={path}
-            end={path === ROUTES.USER.DASHBOARD}
+            end={path === ROUTES.USER.DASHBOARD || path === ROUTES.USER.AMBULANCES}
             onClick={() => setMobileOpen(false)}
             className={({ isActive }) =>
               `flex items-center gap-3 px-3.5 py-2.5 text-sm font-medium transition-all ${
@@ -279,14 +291,6 @@ export const UserLayout = () => {
                         <Bookmark className="h-3.5 w-3.5 text-zinc-400" />
                         <span>Saved places</span>
                       </Link>
-                      <Link
-                        to={ROUTES.USER.SETTINGS}
-                        onClick={() => setProfileDropdownOpen(false)}
-                        className="flex items-center gap-2.5 px-3 py-2 rounded-xl text-xs font-medium text-zinc-300 hover:text-white hover:bg-white/[0.05] transition"
-                      >
-                        <Settings className="h-3.5 w-3.5 text-zinc-400" />
-                        <span>Settings</span>
-                      </Link>
                     </div>
 
                     <div className="pt-1 border-t border-white/10">
@@ -318,9 +322,20 @@ export const UserLayout = () => {
         )}
 
         {/* ── Page Content ─────────────────────────────────────────────── */}
-        <main className="flex-1 flex flex-col">
+        <main className="flex-1 flex flex-col pb-24 lg:pb-0">
           <Outlet context={context} />
         </main>
+
+        <MobileBottomNav
+          ariaLabel="Mobile quick navigation"
+          items={[
+            { label: 'Home', path: ROUTES.USER.DASHBOARD, icon: LayoutDashboard },
+            { label: 'Explore', path: ROUTES.USER.HOSPITALS, icon: Building2 },
+            { label: 'Requests', path: ROUTES.USER.REQUESTS, icon: Heart },
+            { label: 'Family', path: ROUTES.USER.FAMILY, icon: Users },
+            { label: 'Profile', path: ROUTES.USER.PROFILE, icon: User },
+          ]}
+        />
       </div>
     </div>
   );

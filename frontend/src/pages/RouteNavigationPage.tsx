@@ -1,4 +1,4 @@
-import { useState, useMemo, useEffect, useCallback, type FormEvent } from 'react';
+import { useState, useMemo, useEffect, useCallback, useRef, type FormEvent, type PointerEvent as ReactPointerEvent } from 'react';
 import { useParams, useNavigate, useSearchParams, useOutletContext } from 'react-router-dom';
 import {
   ArrowLeft,
@@ -134,19 +134,63 @@ export const RouteNavigationPage = () => {
   const [navigationMode, setNavigationMode] = useState<NavigationMode>('preview');
   const [selectedRouteId, setSelectedRouteId] = useState<string>('route-recommended');
   const [currentStepIndex, setCurrentStepIndex] = useState<number>(0);
-  const [isMobilePanelExpanded, setIsMobilePanelExpanded] = useState<boolean>(true);
+  const [isMobilePanelExpanded, setIsMobilePanelExpanded] = useState<boolean>(false);
   const [recenterCounter, setRecenterCounter] = useState<number>(0);
+  const mobilePanelDragRef = useRef<{ pointerId: number; startY: number; moved: boolean } | null>(null);
+  const ignoreMobilePanelClickRef = useRef(false);
+
+  const handleMobilePanelPointerDown = (event: ReactPointerEvent<HTMLElement>) => {
+    if (event.pointerType === 'mouse' && event.button !== 0) return;
+    if (event.currentTarget.tagName !== 'BUTTON' && (event.target as HTMLElement).closest('button')) return;
+
+    mobilePanelDragRef.current = {
+      pointerId: event.pointerId,
+      startY: event.clientY,
+      moved: false,
+    };
+    event.currentTarget.setPointerCapture(event.pointerId);
+  };
+
+  const handleMobilePanelPointerMove = (event: ReactPointerEvent<HTMLElement>) => {
+    const drag = mobilePanelDragRef.current;
+    if (!drag || drag.pointerId !== event.pointerId) return;
+
+    const deltaY = event.clientY - drag.startY;
+    if (Math.abs(deltaY) < 10) return;
+
+    drag.moved = true;
+    setIsMobilePanelExpanded(deltaY < 0);
+  };
+
+  const handleMobilePanelPointerEnd = (event: ReactPointerEvent<HTMLElement>) => {
+    const drag = mobilePanelDragRef.current;
+    if (!drag || drag.pointerId !== event.pointerId) return;
+
+    mobilePanelDragRef.current = null;
+    if (drag.moved) {
+      ignoreMobilePanelClickRef.current = true;
+      window.setTimeout(() => {
+        ignoreMobilePanelClickRef.current = false;
+      }, 0);
+    }
+  };
+
+  const toggleMobilePanel = () => {
+    if (ignoreMobilePanelClickRef.current) {
+      ignoreMobilePanelClickRef.current = false;
+      return;
+    }
+    setIsMobilePanelExpanded((prev) => !prev);
+  };
 
   const activeRoute = useMemo(() => {
     return availableRoutes.find((r) => r.id === selectedRouteId) || availableRoutes[0] || null;
   }, [availableRoutes, selectedRouteId]);
 
-  // External Google Maps directions URL
+  // External TomTom navigation URL
   const externalDirectionsUrl = useMemo(() => {
     if (!effectiveDestination) return '';
-    const dest = `${effectiveDestination.latitude},${effectiveDestination.longitude}`;
-    const orig = originCoords ? `&origin=${originCoords.latitude},${originCoords.longitude}` : '';
-    return `https://www.google.com/maps/dir/?api=1${orig}&destination=${dest}&travelmode=driving`;
+    return `https://www.tomtom.com/en_us/navigation/?destination=${effectiveDestination.latitude},${effectiveDestination.longitude}`;
   }, [effectiveDestination, originCoords]);
 
   const alternativeRoutes = useMemo(() => {
@@ -171,7 +215,7 @@ export const RouteNavigationPage = () => {
     return arrivalDate.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
   }, [activeRoute, sessionStartTime]);
 
-  // Handle Search for Google Places
+  // Search places through the TomTom-backed backend.
   const searchPlaces = useCallback(async (query: string) => {
     const trimmed = query.trim();
     if (trimmed.length < 2) {
@@ -347,7 +391,7 @@ export const RouteNavigationPage = () => {
   const activeOriginLabel = customOrigin?.label ?? currentLocation.label ?? 'Current Location';
 
   return (
-    <div className="relative flex-1 flex flex-col h-[calc(100vh-3.5rem)] sm:h-[calc(100vh-4rem)] overflow-hidden bg-slate-100">
+    <div className="relative flex-1 flex flex-col min-h-0 h-[calc(100dvh-4.5rem)] overflow-hidden bg-slate-100">
       {/* ========================================================
           TOP DIRECTION CONTROLS BAR (When in preview mode)
           ======================================================== */}
@@ -397,7 +441,7 @@ export const RouteNavigationPage = () => {
               className="flex items-center gap-1.5 bg-white/95 backdrop-blur-md border border-slate-200 text-blue-600 text-xs font-semibold px-3 py-2 rounded-xl shadow-md hover:bg-blue-50 transition-colors ml-auto sm:ml-0"
             >
               <ExternalLink className="w-3.5 h-3.5" />
-              <span className="hidden sm:inline">Open Google Maps</span>
+              <span className="hidden sm:inline">Open TomTom</span>
             </a>
           )}
         </div>
@@ -406,7 +450,7 @@ export const RouteNavigationPage = () => {
       {/* ========================================================
           FULL MAP VIEW LAYER
           ======================================================== */}
-      <div className="relative w-full h-full flex-1">
+      <div className="absolute inset-0 z-0">
         <MapView
           center={effectiveDestination ? { latitude: effectiveDestination.latitude, longitude: effectiveDestination.longitude } : originCoords ? { latitude: originCoords.latitude, longitude: originCoords.longitude } : undefined}
           userLocation={customOrigin ? { latitude: customOrigin.latitude, longitude: customOrigin.longitude, label: customOrigin.label, accuracy: 'high' } : currentLocation}
@@ -487,7 +531,7 @@ export const RouteNavigationPage = () => {
                   <span>Estimated route</span>
                 </div>
                 <p className="text-[11px] text-amber-800 leading-relaxed">
-                  Route estimated along direct arterial paths. For live turn-by-turn traffic navigation, open in Google Maps.
+                  Route estimated along direct arterial paths. For live turn-by-turn traffic navigation, open in TomTom.
                 </p>
                 <div className="flex items-center gap-2 pt-1">
                   {externalDirectionsUrl && (
@@ -497,7 +541,7 @@ export const RouteNavigationPage = () => {
                       rel="noopener noreferrer"
                       className="inline-flex items-center gap-1 text-[11px] font-bold text-amber-900 underline"
                     >
-                      Open in Google Maps App <ExternalLink className="w-3 h-3" />
+                      Open in TomTom <ExternalLink className="w-3 h-3" />
                     </a>
                   )}
                   <button
@@ -677,24 +721,30 @@ export const RouteNavigationPage = () => {
           ======================================================== */}
       {navigationMode === 'preview' && (
         <div className="md:hidden absolute bottom-0 inset-x-0 z-30 pointer-events-auto bg-white/95 backdrop-blur-md border-t border-slate-200/90 rounded-t-2xl shadow-2xl transition-all duration-300">
-          <div
-            className="flex items-center justify-between px-4 py-2 border-b border-slate-100 cursor-pointer"
-            onClick={() => setIsMobilePanelExpanded((prev) => !prev)}
+          <button
+            type="button"
+            aria-expanded={isMobilePanelExpanded}
+            aria-controls="mobile-route-details"
+            onClick={toggleMobilePanel}
+            onPointerDown={handleMobilePanelPointerDown}
+            onPointerMove={handleMobilePanelPointerMove}
+            onPointerUp={handleMobilePanelPointerEnd}
+            onPointerCancel={handleMobilePanelPointerEnd}
+            className="flex w-full items-center justify-between px-4 py-3 border-b border-slate-100 cursor-grab active:cursor-grabbing touch-none select-none"
           >
-            <div className="flex items-center gap-2">
-              <span className="w-8 h-1 rounded-full bg-slate-300 mx-auto" />
-            </div>
+            <span className="w-8 h-1 rounded-full bg-slate-300" />
             <div className="text-[11px] font-semibold text-slate-500 flex items-center gap-1">
-              <span>{isMobilePanelExpanded ? 'Collapse' : 'Expand Route Details'}</span>
+              <span>{isMobilePanelExpanded ? 'Hide route details' : 'Route details'}</span>
               {isMobilePanelExpanded ? (
                 <ChevronDown className="w-3.5 h-3.5" />
               ) : (
                 <ChevronUp className="w-3.5 h-3.5" />
               )}
             </div>
-          </div>
+          </button>
 
           <div
+            id="mobile-route-details"
             className={`p-4 space-y-4 max-h-[72vh] overflow-y-auto ${
               isMobilePanelExpanded ? 'block' : 'hidden'
             }`}
@@ -704,7 +754,7 @@ export const RouteNavigationPage = () => {
               <div className="p-2.5 bg-amber-50 border border-amber-200 rounded-lg text-xs text-amber-900">
                 <p className="font-semibold">Estimated route</p>
                 <p className="text-[11px] text-amber-800">
-                  Estimated road distance and time. Tap Google Maps App for live turn navigation.
+                  Estimated road distance and time. Tap TomTom for live turn navigation.
                 </p>
               </div>
             )}
@@ -756,24 +806,45 @@ export const RouteNavigationPage = () => {
           </div>
 
           {/* Collapsed State Bar */}
-          {!isMobilePanelExpanded && effectiveDestination && activeRoute && (
-            <div className="p-3.5 flex items-center justify-between gap-3">
-              <div>
+          {!isMobilePanelExpanded && (
+            <div
+              className="p-3.5 flex items-center justify-between gap-3 cursor-grab active:cursor-grabbing touch-none select-none"
+              onPointerDown={handleMobilePanelPointerDown}
+              onPointerMove={handleMobilePanelPointerMove}
+              onPointerUp={handleMobilePanelPointerEnd}
+              onPointerCancel={handleMobilePanelPointerEnd}
+            >
+              <div className="min-w-0">
                 <p className="font-bold text-slate-900 text-sm truncate max-w-[180px]">
-                  {effectiveDestination.name}
+                  {effectiveDestination?.name ?? 'Choose a destination'}
                 </p>
                 <p className="text-xs text-slate-500">
-                  {activeRoute.duration} &bull; {activeRoute.distance}
+                  {activeRoute
+                    ? <>{activeRoute.duration} &bull; {activeRoute.distance}</>
+                    : !hasRealOrigin
+                      ? 'Set your starting place'
+                      : 'Calculating your route...'}
                 </p>
               </div>
-              <Button
-                variant={isEmergency ? 'emergency' : 'primary'}
-                size="md"
-                onClick={handleStartNavigation}
-                className="font-bold"
-              >
-                Start
-              </Button>
+              {effectiveDestination && activeRoute ? (
+                <Button
+                  variant={isEmergency ? 'emergency' : 'primary'}
+                  size="md"
+                  onClick={handleStartNavigation}
+                  className="font-bold shrink-0"
+                >
+                  Start
+                </Button>
+              ) : (
+                <Button
+                  variant="primary"
+                  size="md"
+                  onClick={() => setIsMobilePanelExpanded(true)}
+                  className="font-bold shrink-0"
+                >
+                  {!hasRealOrigin ? 'Set pickup' : 'Details'}
+                </Button>
+              )}
             </div>
           )}
         </div>
@@ -830,7 +901,7 @@ export const RouteNavigationPage = () => {
               {placesSearchResults.length > 0 && (
                 <div className="space-y-2">
                   <span className="text-[11px] font-bold uppercase tracking-wider text-slate-400 block">
-                    Google Places Results
+                    TomTom Search Results
                   </span>
                   <div className="space-y-1.5">
                     {placesSearchResults.map((place) => (

@@ -29,6 +29,17 @@ export interface HospitalDocument {
   verificationStatus: VerificationStatus;
   accountStatus: AccountStatus;
   organizationId?: Types.ObjectId;
+  emergencyEntranceLabel?: string;
+  settings?: {
+    audioAlerts: boolean;
+    traumaPreAlertNotification: boolean;
+    autoAcknowledgeNotification: boolean;
+    capacityThresholdPercent: number;
+    escalationMinutes: number;
+    language: 'en' | 'hi';
+    highContrast: boolean;
+    theme: 'dark' | 'light';
+  };
   passwordResetTokenHash?: string;
   passwordResetExpiresAt?: Date;
   createdAt: Date;
@@ -61,6 +72,17 @@ const hospitalSchema = new Schema<HospitalDocument>({
   verificationStatus: { type: String, enum: VERIFICATION_STATUSES, default: 'PENDING', index: true },
   accountStatus: { type: String, enum: ACCOUNT_STATUSES, default: 'PENDING', index: true },
   organizationId: { type: Schema.Types.ObjectId, ref: 'Organization', required: false, index: true },
+  emergencyEntranceLabel: { type: String, trim: true, maxlength: 160 },
+  settings: {
+    audioAlerts: { type: Boolean, default: true },
+    traumaPreAlertNotification: { type: Boolean, default: true },
+    autoAcknowledgeNotification: { type: Boolean, default: false },
+    capacityThresholdPercent: { type: Number, min: 10, max: 100, default: 90 },
+    escalationMinutes: { type: Number, min: 1, max: 60, default: 5 },
+    language: { type: String, enum: ['en', 'hi'], default: 'en' },
+    highContrast: { type: Boolean, default: false },
+    theme: { type: String, enum: ['dark', 'light'], default: 'dark' },
+  },
   passwordResetTokenHash: { type: String, select: false },
   passwordResetExpiresAt: { type: Date, select: false },
 }, { timestamps: true });
@@ -76,5 +98,7 @@ hospitalSchema.pre('save', function () {
 
 hospitalSchema.index({ location: '2dsphere' });
 hospitalSchema.index({ latitude: 1, longitude: 1 });
+hospitalSchema.index({ accountStatus: 1, verificationStatus: 1, emergencyAvailability: 1 });
+hospitalSchema.index({ accountStatus: 1, verificationStatus: 1, city: 1 });
 
 export const HospitalModel = model<HospitalDocument>('Hospital', hospitalSchema, 'Hospitals_data');

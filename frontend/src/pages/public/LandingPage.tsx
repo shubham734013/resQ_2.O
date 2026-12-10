@@ -1,4 +1,4 @@
-import { useState, useEffect, useRef } from 'react';
+import { useState, useRef } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { motion } from 'framer-motion';
 import {
@@ -15,54 +15,9 @@ import {
   Clock,
   Compass,
   Zap,
-  MapPin,
 } from 'lucide-react';
 import { ROUTES, getRoleHome } from '../../routes/routePaths';
 import { useAuth } from '../../context/AuthContext';
-
-interface TelemetryEvent {
-  id: string;
-  code: string;
-  category: string;
-  location: string;
-  coordinates: string;
-  eta: string;
-  status: 'DISPATCHED' | 'IN_TRANSIT' | 'ARRIVED';
-  time: string;
-}
-
-const INITIAL_EVENTS: TelemetryEvent[] = [
-  {
-    id: 'EV-8841',
-    code: 'PRIORITY_ALPHA',
-    category: 'Serious heart problem',
-    location: 'Sector 4, Malviya Nagar',
-    coordinates: '26.8532° N, 75.8174° E',
-    eta: '3m 12s',
-    status: 'IN_TRANSIT',
-    time: '42 seconds ago',
-  },
-  {
-    id: 'EV-8840',
-    code: 'PRIORITY_BRAVO',
-    category: 'Child with a serious injury',
-    location: 'C-Scheme Metro Crossing',
-    coordinates: '26.9102° N, 75.8016° E',
-    eta: '1m 45s',
-    status: 'DISPATCHED',
-    time: '1 minute ago',
-  },
-  {
-    id: 'EV-8839',
-    code: 'PRIORITY_CHARLIE',
-    category: 'Road crash with several vehicles',
-    location: 'NH-48 Highway Bypass',
-    coordinates: '26.9741° N, 75.7622° E',
-    eta: 'Arrived at ER',
-    status: 'ARRIVED',
-    time: '3 minutes ago',
-  },
-];
 
 export const LandingPage = () => {
   const navigate = useNavigate();
@@ -97,19 +52,6 @@ export const LandingPage = () => {
     const y = ((e.clientY - rect.top) / rect.height) * 100;
     setMousePos({ x, y });
   };
-
-  // Simulated live telemetry stream counter
-  const [activeUnits, setActiveUnits] = useState(148);
-  const [events] = useState<TelemetryEvent[]>(INITIAL_EVENTS);
-
-  useEffect(() => {
-    const interval = setInterval(() => {
-      if (Math.random() > 0.6) {
-        setActiveUnits(146 + Math.floor(Math.random() * 6));
-      }
-    }, 4000);
-    return () => clearInterval(interval);
-  }, []);
 
   return (
     <div className="min-h-screen bg-[#070709] text-white font-sans selection:bg-rose-500/20 selection:text-rose-200 overflow-x-hidden">
@@ -254,123 +196,55 @@ export const LandingPage = () => {
         <div className="max-w-7xl mx-auto px-6 lg:px-12">
 
           {/* Section Header */}
-          <div className="flex flex-col md:flex-row md:items-end justify-between mb-16 gap-6">
+          <div className="flex flex-col md:flex-row md:items-end justify-between mb-12 gap-6">
             <div>
               <h2 className="text-3xl sm:text-4xl font-light tracking-tight text-white">
-                Live help updates in Jaipur
+                Coordinated emergency response workflow
               </h2>
+              <p className="mt-2 text-sm text-zinc-400">
+                Sign in or use Quick SOS to connect with verified hospitals and available ambulance units. For immediate government emergency assistance in India, dial <strong>112</strong>.
+              </p>
             </div>
           </div>
 
-          {/* 3 Telemetry Metrics Cards */}
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-6 mb-12">
-            
             <div className="spotlight-card p-8">
               <div className="flex items-center justify-between text-zinc-400 mb-4">
-                <span className="text-xs uppercase font-mono tracking-wider">Average time to respond</span>
+                <span className="text-xs uppercase font-mono tracking-wider">1. Request &amp; Location</span>
                 <Clock className="h-4 w-4 text-amber-400" />
               </div>
-              <div className="text-3xl sm:text-4xl font-light text-white tracking-tight font-mono mb-2">
-                12 minutes
+              <div className="text-xl font-light text-white tracking-tight mb-2">
+                Confirm pickup point
               </div>
-              <div className="flex items-center gap-2 text-xs text-emerald-400">
-                <span>18 seconds faster than the local average</span>
-              </div>
+              <p className="text-xs text-zinc-400 leading-relaxed">
+                Send an emergency request with your confirmed GPS or manual pin location without completing long forms first.
+              </p>
             </div>
 
             <div className="spotlight-card p-8">
               <div className="flex items-center justify-between text-zinc-400 mb-4">
-                <span className="text-xs uppercase font-mono tracking-wider">Ambulances ready</span>
+                <span className="text-xs uppercase font-mono tracking-wider">2. Dispatch &amp; Verification</span>
                 <Ambulance className="h-4 w-4 text-rose-400" />
               </div>
-              <div className="text-3xl sm:text-4xl font-light text-white tracking-tight font-mono mb-2">
-                {activeUnits}
+              <div className="text-xl font-light text-white tracking-tight mb-2">
+                Verified ambulance matching
               </div>
-              <div className="flex items-center gap-2 text-xs text-zinc-400">
-                <span className="inline-block h-1.5 w-1.5 rounded-full bg-emerald-400 animate-pulse" />
-                <span>Advanced and basic care ambulances online</span>
-              </div>
+              <p className="text-xs text-zinc-400 leading-relaxed">
+                Eligible on-duty drivers with verified licenses receive dispatch offers and verify pickup using a 6-digit OTP.
+              </p>
             </div>
 
             <div className="spotlight-card p-8">
               <div className="flex items-center justify-between text-zinc-400 mb-4">
-                <span className="text-xs uppercase font-mono tracking-wider">Emergency rooms ready</span>
+                <span className="text-xs uppercase font-mono tracking-wider">3. Hospital Readiness</span>
                 <Building2 className="h-4 w-4 text-sapphire" />
               </div>
-              <div className="text-3xl sm:text-4xl font-light text-white tracking-tight font-mono mb-2">
-                98.4%
+              <div className="text-xl font-light text-white tracking-tight mb-2">
+                Hospital bed &amp; handover
               </div>
-              <div className="flex items-center gap-2 text-xs text-zinc-400">
-                <span>24 checked injury care hospitals</span>
-              </div>
-            </div>
-
-          </div>
-
-          {/* Interactive Live Crisis Dispatch Feed Table */}
-          <div className="rounded-2xl bg-white/[0.02] border border-white/[0.08] p-6 lg:p-8 backdrop-blur-xl">
-            <div className="flex items-center justify-between border-b border-white/[0.06] pb-4 mb-6">
-              <div className="flex items-center gap-3">
-                <span className="inline-flex h-2 w-2 rounded-full bg-rose-500 animate-ping" />
-                <span className="text-xs font-mono uppercase tracking-widest text-zinc-300">
-                  Active emergency calls (Jaipur)
-                </span>
-              </div>
-              <span className="text-xs font-mono text-zinc-500">Updates every second</span>
-            </div>
-
-            <div className="space-y-4">
-              {events.map((ev) => (
-                <div
-                  key={ev.id}
-                  className="flex flex-col md:flex-row md:items-center justify-between p-4 rounded-xl bg-white/[0.015] hover:bg-white/[0.035] border border-white/[0.04] hover:border-white/10 transition-colors gap-4"
-                >
-                  <div className="flex items-start md:items-center gap-4">
-                    <div className="h-9 w-9 rounded-lg bg-white/[0.04] flex items-center justify-center shrink-0 border border-white/[0.06]">
-                      <Activity className="h-4 w-4 text-rose-400" />
-                    </div>
-                    <div>
-                      <div className="flex items-center gap-2.5">
-                        <span className="font-mono text-xs font-bold text-white">{ev.id}</span>
-                        <span className="text-xs text-zinc-300 font-medium">{ev.category}</span>
-                      </div>
-                      <div className="flex items-center gap-3 text-[11px] font-mono text-zinc-500 mt-1">
-                        <span className="flex items-center gap-1">
-                          <MapPin className="h-3 w-3 text-zinc-400" />
-                          {ev.location}
-                        </span>
-                        <span className="hidden sm:inline text-zinc-600">•</span>
-                        <span className="hidden sm:inline text-zinc-400">{ev.coordinates}</span>
-                      </div>
-                    </div>
-                  </div>
-
-                  <div className="flex items-center gap-4 self-end md:self-center">
-                    <div className="text-right">
-                      <span className="text-xs font-mono font-medium text-amber-400 block">
-                        {ev.status === 'ARRIVED' ? 'At the hospital' : `May arrive in ${ev.eta}`}
-                      </span>
-                      <span className="text-[10px] font-mono text-zinc-500">{ev.time}</span>
-                    </div>
-
-                    <span
-                      className={`px-3 py-1 rounded-full text-[10px] font-mono font-semibold tracking-wider ${
-                        ev.status === 'IN_TRANSIT'
-                          ? 'bg-rose-500/10 text-rose-400 border border-rose-500/20'
-                          : ev.status === 'DISPATCHED'
-                          ? 'bg-amber-500/10 text-amber-400 border border-amber-500/20'
-                          : 'bg-emerald-500/10 text-emerald-400 border border-emerald-500/20'
-                      }`}
-                    >
-                      {ev.status === 'IN_TRANSIT'
-                        ? 'On the way'
-                        : ev.status === 'DISPATCHED'
-                        ? 'Ambulance sent'
-                        : 'Arrived'}
-                    </span>
-                  </div>
-                </div>
-              ))}
+              <p className="text-xs text-zinc-400 leading-relaxed">
+                Receiving hospitals track incoming units, reserve individual beds, and confirm patient handover.
+              </p>
             </div>
           </div>
 
@@ -407,7 +281,7 @@ export const LandingPage = () => {
                 </p>
               </div>
               <div className="mt-8 pt-6 border-t border-white/[0.06] flex items-center justify-between text-xs font-mono text-zinc-400">
-                <span>Find an ambulance in under 45 seconds</span>
+                <span>Nearest eligible verified unit</span>
                 <ChevronRight className="h-4 w-4 text-zinc-500 group-hover:translate-x-1 transition-transform" />
               </div>
             </div>
@@ -447,7 +321,7 @@ export const LandingPage = () => {
                 </p>
               </div>
               <div className="mt-8 pt-6 border-t border-white/[0.06] flex items-center justify-between text-xs font-mono text-zinc-400">
-                <span>ResQ aims to find your location within 3.2 meters</span>
+                <span>Browser GPS &amp; manual pin fallback</span>
                 <ChevronRight className="h-4 w-4 text-zinc-500 group-hover:translate-x-1 transition-transform" />
               </div>
             </div>
@@ -463,11 +337,11 @@ export const LandingPage = () => {
                   Protect your health details
                 </h3>
                 <p className="text-sm text-zinc-400 leading-relaxed font-light">
-                  ResQ locks health details when it sends or saves them. Only people who need these details for care can see them. ResQ follows HIPAA and ISO 27001 safety rules.
+                  ResQ restricts health details using role-based access control and encrypts uploaded medical documents at rest. Only authorized people involved in your care can view shared details.
                 </p>
               </div>
               <div className="mt-8 pt-6 border-t border-white/[0.06] flex items-center justify-between text-xs font-mono text-zinc-400">
-                <span>Strong data lock (AES-256)</span>
+                <span>Role-based access &amp; encrypted documents</span>
                 <ChevronRight className="h-4 w-4 text-zinc-500 group-hover:translate-x-1 transition-transform" />
               </div>
             </div>

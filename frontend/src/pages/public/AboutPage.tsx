@@ -176,7 +176,7 @@ export const AboutPage = () => {
                   <span className="font-mono text-xs font-bold text-rose-400 bg-rose-500/10 px-2.5 py-1 rounded-full border border-rose-500/20">
                     STEP 1
                   </span>
-                  <span className="font-mono text-[11px] text-zinc-500">Under 1 second</span>
+                  <span className="font-mono text-[11px] text-zinc-500">Request submitted</span>
                 </div>
                 <div className="h-10 w-10 rounded-xl bg-white/[0.04] flex items-center justify-center text-rose-400 mb-4 border border-white/[0.06]">
                   <Radio className="h-5 w-5" />
@@ -198,7 +198,7 @@ export const AboutPage = () => {
                   <span className="font-mono text-xs font-bold text-amber-400 bg-amber-500/10 px-2.5 py-1 rounded-full border border-amber-500/20">
                     STEP 2
                   </span>
-                  <span className="font-mono text-[11px] text-zinc-500">Under 30 seconds</span>
+                  <span className="font-mono text-[11px] text-zinc-500">Nearest eligible unit</span>
                 </div>
                 <div className="h-10 w-10 rounded-xl bg-white/[0.04] flex items-center justify-center text-amber-400 mb-4 border border-white/[0.06]">
                   <Ambulance className="h-5 w-5" />
@@ -231,7 +231,7 @@ export const AboutPage = () => {
                 </p>
               </div>
               <div className="mt-6 pt-4 border-t border-white/[0.06] text-[11px] font-mono text-zinc-500">
-                Health data rules: HL7 / FHIR
+                Role-scoped access
               </div>
             </div>
 
@@ -358,9 +358,9 @@ export const AboutPage = () => {
               <div className="h-10 w-10 rounded-xl bg-emerald-500/10 flex items-center justify-center text-emerald-400 mb-5">
                 <Layers className="h-5 w-5" />
               </div>
-              <h3 className="text-base font-semibold text-white mb-2">Follow health data rules</h3>
+              <h3 className="text-base font-semibold text-white mb-2">Role-scoped coordination</h3>
               <p className="text-xs text-zinc-400 leading-relaxed font-light">
-                ResQ follows India's Ayushman Bharat Digital Mission (ABDM), India's health data program, and HL7 / FHIR rules for sharing health details safely.
+                ResQ separates emergency dispatch from routine appointments and restricts health details to authorized hospital and responder personnel.
               </p>
             </div>
 

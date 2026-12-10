@@ -1,4 +1,6 @@
 import { useState } from 'react';
+import { Link } from 'react-router-dom';
+import { ROUTES } from '../../routes/routePaths';
 import { NavLink } from 'react-router-dom';
 import { Compass, Phone, ExternalLink } from 'lucide-react';
 import { EnterpriseAboutModal } from './EnterpriseAboutModal';
@@ -181,13 +183,13 @@ export const EnterpriseFooter = ({ className = '' }: EnterpriseFooterProps) => {
                 How ResQ works
               </span>
               <span>&bull;</span>
-              <span className="hover:text-slate-400 cursor-pointer">
+              <Link to={ROUTES.PUBLIC.PRIVACY} className="hover:text-slate-400">
                 Safety and privacy
-              </span>
+              </Link>
               <span>&bull;</span>
-              <span className="hover:text-slate-400 cursor-pointer">
+              <Link to={ROUTES.PUBLIC.TERMS} className="hover:text-slate-400">
                 Terms of use
-              </span>
+              </Link>
             </div>
           </div>
         </div>

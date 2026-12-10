@@ -9,12 +9,10 @@ import {
   ChevronRight,
   Navigation,
   MapPin,
-  Star,
   Ambulance,
   Share2,
   FileText,
   Users,
-  Beaker,
   RefreshCw,
   Zap,
   HeartPulse,
@@ -23,24 +21,17 @@ import {
   PhoneCall,
   XCircle,
 } from 'lucide-react';
-import { emergencyApi } from '../../services/emergencyApi';
+import { emergencyApi, emergencyCancellationErrorMessage } from '../../services/emergencyApi';
 import { hospitalAppointmentApi, type HospitalAppointment } from '../../services/hospitalAppointmentApi';
 import { facilityApi } from '../../services/facilityApi';
+import { mapsApi } from '../../services/mapsApi';
+import { userApi } from '../../services/userApi';
 import type { Facility } from '../../types/facility';
 import { ROUTES } from '../../routes/routePaths';
 import { StatusBadge } from '../../components/common/StatusBadge';
 import { MapView } from '../../components/map/MapView';
 import { darkMapStyle } from '../../components/map/darkMapStyle';
-import { DEFAULT_JAIPUR_COORDINATES } from '../../types/maps';
 import { useLocationState } from '../../hooks/useLocationState';
-
-// ─── Nearby Ambulances Telemetry ─────────────────────────────────────────────
-const MOCK_AMBULANCES = [
-  { id: 'a1', regNo: 'RJ14 AB 1234', type: 'Basic ambulance care', distance: '2 min away', status: 'Available', rating: 4.8, available: true },
-  { id: 'a2', regNo: 'RJ14 CD 5678', type: 'Advanced ambulance care', distance: '4 min away', status: 'Available', rating: 4.7, available: true },
-  { id: 'a3', regNo: 'RJ14 EF 9012', type: 'Basic ambulance care', distance: '6 min away', status: 'Busy', rating: 4.5, available: false },
-  { id: 'a4', regNo: 'RJ14 GH 3456', type: 'Advanced hospital care', distance: '8 min away', status: 'Available', rating: 4.8, available: true },
-];
 
 type TabKey = 'ambulances' | 'hospitals' | 'appointments';
 
@@ -67,6 +58,33 @@ const requestStatusLabel = (status: string): string => {
   return map[status] ?? status.replaceAll('_', ' ').toLowerCase();
 };
 
+const distanceBetween = (latitudeA: number, longitudeA: number, latitudeB: number, longitudeB: number) => {
+  const toRadians = (degrees: number) => (degrees * Math.PI) / 180;
+  const latitudeDelta = toRadians(latitudeB - latitudeA);
+  const longitudeDelta = toRadians(longitudeB - longitudeA);
+  const haversine =
+    Math.sin(latitudeDelta / 2) ** 2 +
+    Math.cos(toRadians(latitudeA)) *
+      Math.cos(toRadians(latitudeB)) *
+      Math.sin(longitudeDelta / 2) ** 2;
+  return 6_371_000 * 2 * Math.atan2(Math.sqrt(haversine), Math.sqrt(1 - haversine));
+};
+
+const formatDistance = (meters: number) =>
+  meters < 1000
+    ? `${Math.round(meters / 50) * 50} m`
+    : `${new Intl.NumberFormat(undefined, { maximumFractionDigits: 1 }).format(meters / 1000)} km`;
+
+const formatLocationAge = (updatedAt: string) => {
+  const timestamp = Date.parse(updatedAt);
+  if (!Number.isFinite(timestamp)) return 'GPS time unavailable';
+
+  const ageInSeconds = Math.max(0, Math.floor((Date.now() - timestamp) / 1000));
+  if (ageInSeconds < 10) return 'GPS updated just now';
+  if (ageInSeconds < 60) return `GPS updated ${ageInSeconds} sec ago`;
+  return `GPS updated ${Math.floor(ageInSeconds / 60)} min ago`;
+};
+
 // ─── Obsidian Dark Glass Container ──────────────────────────────────────────
 const DarkGlassCard = ({
   children,
@@ -87,9 +105,44 @@ export const UserDashboardPage = () => {
   const navigate = useNavigate();
   const { currentLocation, location: geoLocation, refreshLocation, isUpdating } = useLocationState();
   const [activeTab, setActiveTab] = useState<TabKey>('ambulances');
+  const [shareMessage, setShareMessage] = useState<string | null>(null);
 
-  const userLat = geoLocation?.latitude ?? DEFAULT_JAIPUR_COORDINATES.latitude;
-  const userLng = geoLocation?.longitude ?? DEFAULT_JAIPUR_COORDINATES.longitude;
+  const shareLocation = async () => {
+    setShareMessage(null);
+    const hasCoordinates =
+      Number.isFinite(currentLocation.latitude) && Number.isFinite(currentLocation.longitude);
+    const mapUrl = hasCoordinates
+      ? `https://www.google.com/maps/search/?api=1&query=${currentLocation.latitude},${currentLocation.longitude}`
+      : undefined;
+    const locationText = currentLocation.label || 'My current location';
+    const text = mapUrl ? `${locationText}\n${mapUrl}` : locationText;
+
+    try {
+      if (navigator.share) {
+        await navigator.share({ title: 'My location - ResQ', text });
+        return;
+      }
+
+      if (!navigator.clipboard?.writeText) {
+        setShareMessage('Location sharing is not available in this browser.');
+        return;
+      }
+
+      await navigator.clipboard.writeText(text);
+      setShareMessage('Location details copied to the clipboard.');
+    } catch (error) {
+      if (error instanceof DOMException && error.name === 'AbortError') return;
+      setShareMessage('Could not share or copy your location. Please try again.');
+    }
+  };
+
+  const hasGeoLocation =
+    typeof geoLocation?.latitude === 'number' &&
+    Number.isFinite(geoLocation.latitude) &&
+    typeof geoLocation?.longitude === 'number' &&
+    Number.isFinite(geoLocation.longitude);
+  const userLat = hasGeoLocation ? geoLocation!.latitude : undefined;
+  const userLng = hasGeoLocation ? geoLocation!.longitude : undefined;
 
   const emergenciesQ = useQuery({
     queryKey: ['emergency-requests', 'dashboard'],
@@ -104,8 +157,28 @@ export const UserDashboardPage = () => {
 
   const nearbyHospitalsQ = useQuery({
     queryKey: ['facilities', 'dashboard-nearby', userLat, userLng],
-    queryFn: () => facilityApi.search({ latitude: userLat, longitude: userLng, radiusMeters: 15000, limit: 6 }),
+    queryFn: () =>
+      facilityApi.search({
+        ...(typeof userLat === 'number' && typeof userLng === 'number'
+          ? { latitude: userLat, longitude: userLng, radiusMeters: 15000 }
+          : {}),
+        limit: 6,
+      }),
   });
+
+  const nearbyAmbulancesQ = useQuery({
+    queryKey: ['maps', 'nearby-ambulances', userLat, userLng],
+    queryFn: () => mapsApi.nearbyAmbulances(userLat!, userLng!, 15000, 8),
+    enabled: hasGeoLocation,
+    refetchInterval: 10_000,
+  });
+
+  const ambulancesQ = useQuery({
+    queryKey: ['user', 'ambulances'],
+    queryFn: userApi.ambulances,
+    refetchInterval: 30_000,
+  });
+  const ambulances = ambulancesQ.data?.items ?? [];
 
   const allEmergencies = emergenciesQ.data?.items ?? [];
   const activeEmergency = allEmergencies.find((e) =>
@@ -128,8 +201,8 @@ export const UserDashboardPage = () => {
         queryClient.invalidateQueries({ queryKey: ['user', 'emergencies'] }),
         queryClient.invalidateQueries({ queryKey: ['emergency-requests', 'dashboard'] }),
       ]);
-    } catch {
-      alert('We could not cancel the emergency request. Try again.');
+    } catch (error) {
+      alert(emergencyCancellationErrorMessage(error));
     } finally {
       setIsCancellingEmergency(false);
     }
@@ -156,23 +229,32 @@ export const UserDashboardPage = () => {
     [hospitals]
   );
 
-  const userMarker = geoLocation
-    ? [
-        {
-          id: 'user',
-          latitude: geoLocation.latitude,
-          longitude: geoLocation.longitude,
-          title: 'Your Location',
-          type: 'USER' as const,
-          subtitle: currentLocation.label,
-        },
-      ]
-    : [];
+  const ambulanceMarkers = useMemo(() => {
+    if (!hasGeoLocation || typeof userLat !== 'number' || typeof userLng !== 'number') return [];
+    return (nearbyAmbulancesQ.data?.items ?? [])
+      .map((ambulance) => ({
+        ambulance,
+        distanceMeters: distanceBetween(userLat, userLng, ambulance.latitude, ambulance.longitude),
+      }))
+      .sort((a, b) => a.distanceMeters - b.distanceMeters)
+      .map(({ ambulance, distanceMeters }) => ({
+        id: ambulance.id,
+        latitude: ambulance.latitude,
+        longitude: ambulance.longitude,
+        title: `Ambulance · ${formatDistance(distanceMeters)}`,
+        subtitle: `${ambulance.status === 'AVAILABLE' ? 'Available' : 'Assigned'} · ${formatLocationAge(ambulance.updatedAt)}`,
+        type: 'AMBULANCE' as const,
+        metadata: { isAvailable: ambulance.status === 'AVAILABLE' },
+      }));
+  }, [hasGeoLocation, userLat, userLng, nearbyAmbulancesQ.data?.items]);
 
-  const allMarkers = [...hospitalMarkers, ...userMarker];
+  const mapMarkers = useMemo(
+    () => [...hospitalMarkers, ...ambulanceMarkers],
+    [hospitalMarkers, ambulanceMarkers]
+  );
 
   return (
-    <div className="flex-1 bg-[#08090a] text-zinc-100 font-sans p-4 sm:p-6 lg:p-8 space-y-6">
+    <div className="mx-auto w-full max-w-[1800px] min-w-0 flex-1 bg-[#08090a] text-zinc-100 font-sans p-4 sm:p-6 lg:p-8 space-y-6">
 
       {/* ─── Active Emergency Alert (if in progress) ───────────────────────── */}
       {activeEmergency && (
@@ -192,11 +274,10 @@ export const UserDashboardPage = () => {
                 </p>
               </div>
               <p className="text-sm font-bold text-white mt-0.5">{activeEmergency.situationType}</p>
-              <p className="text-xs text-zinc-400">Track this emergency request for updates.</p>
             </div>
           </div>
           <div className="flex items-center gap-2.5 flex-wrap">
-            <button
+            {activeEmergency.canCancel !== false && <button
               type="button"
               disabled={isCancellingEmergency}
               onClick={handleCancelEmergency}
@@ -204,7 +285,7 @@ export const UserDashboardPage = () => {
             >
               <XCircle className="h-4 w-4" />
               <span>{isCancellingEmergency ? 'Canceling…' : 'Cancel request'}</span>
-            </button>
+            </button>}
             <Link
               to={ROUTES.USER.TRACKING(activeEmergency.id)}
               className="flex items-center gap-2 rounded-xl px-5 py-2.5 text-xs font-black text-white bg-gradient-to-r from-rose-600 to-rose-500 hover:from-rose-500 hover:to-rose-600 shadow-lg shadow-rose-950/60 transition-all cursor-pointer active:scale-95 shrink-0"
@@ -231,7 +312,7 @@ export const UserDashboardPage = () => {
         <div className="relative z-10 max-w-2xl">
           <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-white/[0.04] border border-white/10 text-xs font-medium text-zinc-300 mb-4 backdrop-blur-md">
             <span className="h-2 w-2 rounded-full bg-rose-500 animate-pulse" />
-            <span>ResQ · Jaipur care map</span>
+            <span>ResQ · Live care map</span>
           </div>
 
           <h1 className="text-3xl sm:text-4xl lg:text-5xl font-light tracking-tight text-white leading-tight mb-3">
@@ -262,33 +343,29 @@ export const UserDashboardPage = () => {
       </div>
 
       {/* ─── 4 Quick Service Bento Cards ──────────────────────────────────── */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+      <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4">
         {[
           {
             icon: Ambulance,
             label: 'Emergency ambulance',
-            sub: 'Ask for help and share your location',
             badge: 'Request help',
             to: ROUTES.USER.EMERGENCY,
           },
           {
             icon: Building2,
             label: 'Nearby hospitals',
-            sub: 'Hospitals that may offer emergency care',
-            badge: hospitals.length ? `${hospitals.length} found` : 'Example list',
+            badge: hospitals.length ? `${hospitals.length} found` : 'Search care',
             to: ROUTES.USER.HOSPITALS,
           },
           {
             icon: Calendar,
             label: 'Appointments',
-            sub: 'Choose a doctor and book a visit',
             badge: 'Book a visit',
             to: ROUTES.USER.APPOINTMENTS,
           },
           {
             icon: HeartPulse,
             label: 'Care requests',
-            sub: 'Ask a hospital for care',
             badge: 'Contact hospital',
             to: ROUTES.USER.REQUESTS,
           },
@@ -313,9 +390,6 @@ export const UserDashboardPage = () => {
                 <h3 className="text-base font-bold text-white group-hover:text-rose-200 transition-colors">
                   {svc.label}
                 </h3>
-                <p className="text-xs text-zinc-400 mt-1.5 leading-relaxed">
-                  {svc.sub}
-                </p>
               </div>
 
               <div className="mt-5 flex items-center gap-1 text-xs font-semibold text-rose-400 group-hover:text-rose-300 pt-3 border-t border-white/[0.06]">
@@ -328,27 +402,39 @@ export const UserDashboardPage = () => {
       </div>
 
       {/* ─── Main 2-Column Workspace Grid ─────────────────────────────────── */}
-      <div className="grid grid-cols-1 xl:grid-cols-12 gap-6">
+      <div className="grid min-w-0 grid-cols-1 gap-6 xl:grid-cols-[minmax(0,1.65fr)_minmax(360px,1fr)]">
 
-        {/* LEFT COLUMN: Native Google Maps + Segmented Feed (8 Cols) ──────── */}
-        <div className="xl:col-span-8 space-y-6">
+        {/* LEFT COLUMN: TomTom Map + Segmented Feed (8 Cols) ──────── */}
+        <div className="min-w-0 space-y-6">
 
-          {/* Map Container Frame: Encase Google Maps in dark glass frame */}
+          {/* Map Container Frame: Encase TomTom map in dark glass frame */}
           <div className="relative border border-white/10 rounded-2xl overflow-hidden shadow-2xl bg-zinc-950/90 h-[430px] w-full">
-            {allMarkers.length > 0 ? (
+            {hospitalMarkers.length > 0 || hasGeoLocation ? (
               <MapView
-                center={{ latitude: userLat, longitude: userLng }}
-                zoom={12}
-                markers={allMarkers}
+                center={
+                  hasGeoLocation
+                    ? { latitude: userLat!, longitude: userLng! }
+                    : {
+                        latitude: (hospitalMarkers[0] as { latitude: number }).latitude,
+                        longitude: (hospitalMarkers[0] as { longitude: number }).longitude,
+                      }
+                }
+                userLocation={hasGeoLocation ? currentLocation : undefined}
+                zoom={14}
+                markers={mapMarkers}
                 interactive
+                showZoomControls={false}
+                scrollWheelZoom={false}
+                autoFitBounds={false}
+                onRecenter={refreshLocation}
                 options={{ styles: darkMapStyle }}
                 styles={darkMapStyle}
                 className="h-full w-full"
               />
             ) : (
               <div className="flex h-full flex-col items-center justify-center gap-3 text-xs text-zinc-400 bg-zinc-950">
-                <MapPin className="h-6 w-6 text-rose-500 animate-bounce" />
-                <p>Loading the map…</p>
+                <MapPin className="h-6 w-6 text-rose-500" />
+                <p>Location unavailable. Enable GPS to view your live map.</p>
               </div>
             )}
 
@@ -360,9 +446,9 @@ export const UserDashboardPage = () => {
                   <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-blue-400 opacity-75"></span>
                   <span className="relative inline-flex rounded-full h-2 w-2 bg-blue-500"></span>
                 </span>
-                <span className="font-semibold text-zinc-200">Example ambulances</span>
+                <span className="font-semibold text-zinc-200">Nearby ambulances</span>
                 <span className="font-mono text-[11px] text-blue-400 font-bold bg-blue-500/10 px-1.5 py-0.5 rounded-md border border-blue-500/20">
-                  {MOCK_AMBULANCES.filter((a) => a.available).length}
+                  {ambulanceMarkers.length}
                 </span>
               </div>
 
@@ -372,40 +458,52 @@ export const UserDashboardPage = () => {
                   <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-rose-400 opacity-75"></span>
                   <span className="relative inline-flex rounded-full h-2 w-2 bg-rose-500"></span>
                 </span>
-                <span className="font-semibold text-zinc-200">{hospitals.length ? 'Hospitals' : 'Example hospitals'}</span>
+                <span className="font-semibold text-zinc-200">Hospitals</span>
                 <span className="font-mono text-[11px] text-rose-400 font-bold bg-rose-500/10 px-1.5 py-0.5 rounded-md border border-rose-500/20">
-                  {hospitals.length || 'Example'}
-                </span>
-              </div>
-
-              {/* Pharmacies Badge */}
-              <div className="hidden sm:flex items-center gap-2 bg-zinc-950/80 border border-white/10 backdrop-blur-md text-xs text-zinc-300 rounded-xl px-3 py-1.5 shadow-xl">
-                <span className="h-2 w-2 rounded-full bg-emerald-400"></span>
-                <span className="font-semibold text-zinc-200">Example medicine shops</span>
-                <span className="font-mono text-[11px] text-emerald-400 font-bold bg-emerald-500/10 px-1.5 py-0.5 rounded-md border border-emerald-500/20">
-                  12
-                </span>
-              </div>
-
-              {/* Labs Badge */}
-              <div className="hidden sm:flex items-center gap-2 bg-zinc-950/80 border border-white/10 backdrop-blur-md text-xs text-zinc-300 rounded-xl px-3 py-1.5 shadow-xl">
-                <span className="h-2 w-2 rounded-full bg-purple-400"></span>
-                <span className="font-semibold text-zinc-200">Example test centers</span>
-                <span className="font-mono text-[11px] text-purple-400 font-bold bg-purple-500/10 px-1.5 py-0.5 rounded-md border border-purple-500/20">
-                  8
+                  {hospitals.length}
                 </span>
               </div>
             </div>
 
             {/* Bottom Floating Telemetry Strip */}
-            <div className="absolute bottom-4 left-4 z-20 flex items-center gap-2 bg-zinc-950/80 border border-white/10 backdrop-blur-md p-1 rounded-xl shadow-xl">
+            <div className="absolute bottom-12 left-4 right-4 z-20 flex flex-wrap items-center gap-2 bg-zinc-950/80 border border-white/10 backdrop-blur-md p-1 rounded-xl shadow-xl">
               <span className="flex items-center gap-1.5 px-2.5 py-1 text-[11px] font-semibold text-rose-300 bg-rose-500/20 border border-rose-500/30 rounded-lg">
                 <span className="h-1.5 w-1.5 rounded-full bg-rose-400 animate-pulse"></span>
-                Some map details are examples, not live.
+                GPS positions · 10s updates
               </span>
               <span className="px-2 py-1 text-[11px] text-zinc-400 font-medium hidden sm:inline">
-                Jaipur Sector 1-12
+                {hasGeoLocation ? (currentLocation.label || 'GPS active') : 'Location unavailable'}
               </span>
+              <span role="status" aria-live="polite" className="px-2 py-1 text-[11px] text-zinc-300">
+                {nearbyAmbulancesQ.isError
+                  ? 'Ambulance locations could not refresh.'
+                  : !hasGeoLocation
+                    ? 'Enable location to find nearby ambulances.'
+                    : nearbyAmbulancesQ.isLoading
+                      ? 'Finding nearby ambulances…'
+                      : ambulanceMarkers.length === 0
+                        ? 'No fresh ambulance positions within 15 km.'
+                        : `Showing ${ambulanceMarkers.length} nearest ambulance${ambulanceMarkers.length === 1 ? '' : 's'}.`}
+              </span>
+              {!hasGeoLocation && (
+                <button
+                  type="button"
+                  onClick={refreshLocation}
+                  disabled={isUpdating}
+                  className="min-h-11 rounded-lg border border-white/15 bg-white/[0.05] px-3 text-[11px] font-semibold text-white transition-colors hover:bg-white/10 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-400 disabled:cursor-wait disabled:opacity-60"
+                >
+                  {isUpdating ? 'Locating…' : 'Find nearby units'}
+                </button>
+              )}
+              {nearbyAmbulancesQ.isError && (
+                <button
+                  type="button"
+                  onClick={() => void nearbyAmbulancesQ.refetch()}
+                  className="min-h-11 rounded-lg border border-white/15 bg-white/[0.05] px-3 text-[11px] font-semibold text-white transition-colors hover:bg-white/10 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-400"
+                >
+                  Retry locations
+                </button>
+              )}
             </div>
           </div>
 
@@ -416,7 +514,7 @@ export const UserDashboardPage = () => {
               <div className="flex items-center gap-1 bg-white/[0.04] border border-white/10 p-1 rounded-xl backdrop-blur-md">
                 {(
                   [
-                    { key: 'ambulances', label: 'Example ambulances' },
+                    { key: 'ambulances', label: 'Active ambulances' },
                     { key: 'hospitals', label: 'Nearby hospitals' },
                     { key: 'appointments', label: 'Book a visit' },
                   ] as { key: TabKey; label: string }[]
@@ -441,7 +539,7 @@ export const UserDashboardPage = () => {
 
               <div className="flex items-center gap-2 text-xs text-zinc-400">
                 <Activity className="h-3.5 w-3.5 text-rose-400 animate-pulse" />
-                <span>Some details are examples</span>
+                <span>Live database feed</span>
               </div>
             </div>
 
@@ -449,59 +547,68 @@ export const UserDashboardPage = () => {
             <div className="pt-5">
               {/* 1. Ambulances Tab Feed */}
               {activeTab === 'ambulances' && (
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                  {MOCK_AMBULANCES.map((amb) => (
-                    <div
-                      key={amb.id}
-                      className="rounded-2xl p-4.5 bg-white/[0.02] border border-white/10 hover:border-white/20 hover:bg-white/[0.04] transition-all duration-200 flex flex-col justify-between gap-3 shadow-md"
+                ambulancesQ.isLoading ? (
+                  <div className="py-12 text-center text-zinc-400">
+                    <RefreshCw className="h-6 w-6 animate-spin mx-auto mb-2 text-rose-400" />
+                    <p className="text-xs font-semibold">Checking active ambulances…</p>
+                  </div>
+                ) : ambulances.length === 0 ? (
+                  <div className="py-10 text-center space-y-3">
+                    <Ambulance className="h-7 w-7 text-zinc-500 mx-auto" />
+                    <p className="text-xs text-zinc-400">No verified ambulances are currently active.</p>
+                    <Link
+                      to={ROUTES.USER.EMERGENCY}
+                      className="inline-flex items-center gap-1.5 rounded-xl px-4 py-2 text-xs font-bold text-white bg-rose-600 hover:bg-rose-700 transition"
                     >
-                      <div>
-                        <div className="flex items-start justify-between">
-                          <div className="flex items-center gap-2.5">
-                            <div className="h-10 w-10 rounded-xl bg-rose-500/10 border border-rose-500/20 text-rose-400 flex items-center justify-center shrink-0">
-                              <Ambulance className="h-5 w-5" />
-                            </div>
-                            <div>
-                              <p className="text-sm font-bold text-white">{amb.regNo}</p>
-                              <p className="text-xs text-zinc-400">{amb.type}</p>
-                            </div>
-                          </div>
-                          <span
-                            className={`px-2.5 py-0.5 rounded-full text-[10px] font-bold ${
-                              amb.available ? 'pill-active' : 'pill-warning'
-                            }`}
-                          >
-                            {amb.status}
-                          </span>
-                        </div>
-
-                        <div className="mt-3.5 flex items-center justify-between text-xs text-zinc-300 pt-3 border-t border-white/[0.06]">
-                          <span className="font-semibold text-rose-300 flex items-center gap-1.5">
-                            <Clock className="h-3.5 w-3.5" />
-                            {amb.distance}
-                          </span>
-                          <span className="flex items-center gap-1 text-amber-400 font-bold">
-                            <Star className="h-3.5 w-3.5 fill-current" />
-                            {amb.rating}
-                          </span>
-                        </div>
-                      </div>
-
-                      <button
-                        type="button"
-                        disabled={!amb.available}
-                        onClick={() => navigate(ROUTES.USER.EMERGENCY)}
-                        className={`w-full rounded-xl py-2.5 text-xs font-bold transition-all duration-200 cursor-pointer ${
-                          amb.available
-                            ? 'bg-gradient-to-r from-rose-600 to-rose-500 hover:from-rose-500 hover:to-rose-600 text-white shadow-lg shadow-rose-950/50 active:scale-95'
-                            : 'bg-white/[0.04] text-zinc-500 border border-white/5 cursor-not-allowed'
-                        }`}
+                      Request Emergency SOS
+                    </Link>
+                  </div>
+                ) : (
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                    {ambulances.slice(0, 4).map((amb) => (
+                      <div
+                        key={amb.id}
+                        className="rounded-2xl p-4.5 bg-white/[0.02] border border-white/10 hover:border-white/20 hover:bg-white/[0.04] transition-all duration-200 flex flex-col justify-between gap-3 shadow-md"
                       >
-                        {amb.available ? 'Request Immediate Dispatch' : 'Unit Assigned'}
-                      </button>
-                    </div>
-                  ))}
-                </div>
+                        <div>
+                          <div className="flex items-start justify-between">
+                            <div className="flex items-center gap-2.5">
+                              <div className="h-10 w-10 rounded-xl bg-rose-500/10 border border-rose-500/20 text-rose-400 flex items-center justify-center shrink-0">
+                                <Ambulance className="h-5 w-5" />
+                              </div>
+                              <div>
+                                <p className="text-sm font-bold text-white">{amb.vehicleNumber}</p>
+                                <p className="text-xs text-zinc-400">{amb.ambulanceType}</p>
+                              </div>
+                            </div>
+                            <span
+                              className={`px-2.5 py-0.5 rounded-full text-[10px] font-bold ${
+                                amb.isAvailable ? 'pill-active' : 'pill-warning'
+                              }`}
+                            >
+                              {amb.isAvailable ? 'Available' : amb.currentStatus.replaceAll('_', ' ')}
+                            </span>
+                          </div>
+
+                          <div className="mt-3.5 flex items-center justify-between text-xs text-zinc-300 pt-3 border-t border-white/[0.06]">
+                            <span className="font-semibold text-rose-300 flex items-center gap-1.5">
+                              <Clock className="h-3.5 w-3.5" />
+                              {amb.serviceArea || 'Regional coverage'}
+                            </span>
+                          </div>
+                        </div>
+
+                        <button
+                          type="button"
+                          onClick={() => navigate(ROUTES.USER.EMERGENCY)}
+                          className="w-full rounded-xl py-2.5 text-xs font-bold transition-all duration-200 cursor-pointer bg-gradient-to-r from-rose-600 to-rose-500 hover:from-rose-500 hover:to-rose-600 text-white shadow-lg shadow-rose-950/50 active:scale-95"
+                        >
+                          Request Emergency SOS
+                        </button>
+                      </div>
+                    ))}
+                  </div>
+                )
               )}
 
               {/* 2. Hospitals Tab Feed */}
@@ -532,15 +639,17 @@ export const UserDashboardPage = () => {
                               {h.name}
                             </p>
                             <p className="text-[11px] text-zinc-400 mt-0.5">
-                              {h.type} · {h.distance || 'Jaipur Central'}
+                              {h.type} · {h.distance || 'Distance unavailable'}
                             </p>
                           </div>
                         </div>
 
                         <div className="flex items-center gap-3">
-                          <span className="hidden sm:inline-block text-[10px] font-bold px-2 py-0.5 rounded-full bg-emerald-500/10 text-emerald-300 border border-emerald-500/20">
-                            24/7 ER
-                          </span>
+                          {h.emergencyAvailable && (
+                            <span className="hidden sm:inline-block text-[10px] font-bold px-2 py-0.5 rounded-full bg-emerald-500/10 text-emerald-300 border border-emerald-500/20">
+                              Emergency Available
+                            </span>
+                          )}
                           <ChevronRight className="h-4 w-4 text-zinc-500 group-hover:text-rose-400 group-hover:translate-x-1 transition-all" />
                         </div>
                       </Link>
@@ -620,7 +729,7 @@ export const UserDashboardPage = () => {
         </div>
 
         {/* RIGHT COLUMN: Location, Dedicated SOS, Telemetry & Quick Bento (4 Cols) ─── */}
-        <div className="xl:col-span-4 space-y-6">
+        <div className="min-w-0 space-y-6">
 
           {/* Location Telemetry Card */}
           <DarkGlassCard className="p-5">
@@ -635,7 +744,7 @@ export const UserDashboardPage = () => {
                     <p className="text-[10px] font-bold text-zinc-400 uppercase tracking-wider">Your location</p>
                   </div>
                   <p className="text-xs font-semibold text-white truncate max-w-[180px] mt-0.5">
-                    {currentLocation.label || 'Jaipur Metropolitan, Rajasthan'}
+                    {hasGeoLocation ? (currentLocation.label || 'GPS location active') : 'Location unavailable'}
                   </p>
                 </div>
               </div>
@@ -662,10 +771,6 @@ export const UserDashboardPage = () => {
                 <p className="text-xs text-rose-300/80">Send a request for emergency help</p>
               </div>
             </div>
-
-            <p className="text-xs text-zinc-400 leading-relaxed mb-5">
-              Send a request for emergency help and share your location.
-            </p>
 
             <Link
               to={ROUTES.USER.EMERGENCY}
@@ -695,29 +800,24 @@ export const UserDashboardPage = () => {
                   icon: Share2,
                   label: 'Share location',
                   sub: 'Share your location',
-                  action: () => {
-                    void navigator.share?.({
-                      title: 'My location - ResQ',
-                      text: currentLocation.label || 'Jaipur Metropolitan',
-                    });
-                  },
+                  action: () => void shareLocation(),
                 },
                 {
                   icon: Users,
                   label: 'Emergency contacts',
                   sub: 'Manage your contacts',
-                  to: ROUTES.USER.PROFILE,
+                  to: ROUTES.USER.EMERGENCY_CONTACTS,
                 },
                 {
                   icon: FileText,
                   label: 'Health details',
                   sub: 'Blood type and allergies',
-                  to: ROUTES.USER.PROFILE,
+                  to: ROUTES.USER.MEDICAL_ID,
                 },
-              ].map((qa, i) => {
+              ].map((qa) => {
                 const Icon = qa.icon;
                 const content = (
-                  <div className="flex flex-col items-start p-3 rounded-xl bg-white/[0.02] border border-white/10 hover:border-white/20 hover:bg-white/[0.05] transition-all h-full">
+                  <div className="flex h-full flex-col items-start rounded-xl border border-white/10 bg-white/[0.02] p-3 transition-all hover:border-white/20 hover:bg-white/[0.05]">
                     <div className="bg-rose-500/10 text-rose-400 p-2 rounded-lg border border-rose-500/20 mb-2">
                       <Icon className="h-4 w-4" />
                     </div>
@@ -726,16 +826,21 @@ export const UserDashboardPage = () => {
                   </div>
                 );
                 return qa.to ? (
-                  <Link key={i} to={qa.to} className="cursor-pointer">
+                  <Link key={qa.label} to={qa.to} className="block h-full rounded-xl focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-rose-400">
                     {content}
                   </Link>
                 ) : (
-                  <button key={i} type="button" onClick={qa.action} className="text-left w-full cursor-pointer">
+                  <button key={qa.label} type="button" onClick={qa.action} className="h-full w-full cursor-pointer text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-rose-400 rounded-xl">
                     {content}
                   </button>
                 );
               })}
             </div>
+            {shareMessage && (
+              <p role="status" className="mt-3 text-xs text-zinc-400">
+                {shareMessage}
+              </p>
+            )}
           </DarkGlassCard>
 
           {/* Recent Requests Feed */}
@@ -743,7 +848,7 @@ export const UserDashboardPage = () => {
             <div className="flex items-center justify-between pb-3 border-b border-white/10 mb-3">
               <h3 className="text-xs font-bold text-white flex items-center gap-2">
                 <Zap className="h-3.5 w-3.5 text-rose-400" />
-                <span>{recentRequests.length === 0 ? 'Example requests' : 'Recent requests'}</span>
+                <span>Recent requests</span>
               </h3>
               <Link to={ROUTES.USER.REQUESTS} className="text-[11px] font-semibold text-rose-400 hover:text-rose-300 transition">
                 View All
@@ -757,32 +862,15 @@ export const UserDashboardPage = () => {
                   <span>Loading recent updates…</span>
                 </div>
               ) : recentRequests.length === 0 ? (
-                [
-                  { icon: Ambulance, label: 'Ambulance request', date: 'Today, 14:15', status: 'RESOLVED' },
-                  { icon: Calendar, label: 'Heart doctor visit', date: '04 Nov 2026', status: 'CONFIRMED' },
-                  { icon: Beaker, label: 'Lab tests', date: '28 Oct 2026', status: 'COMPLETED' },
-                ].map((item, i) => {
-                  const ItemIcon = item.icon;
-                  return (
-                    <div
-                      key={i}
-                      className="flex items-center justify-between p-2.5 rounded-xl bg-white/[0.02] border border-white/5"
-                    >
-                      <div className="flex items-center gap-2.5">
-                        <div className="bg-rose-500/10 text-rose-400 p-1.5 rounded-lg border border-rose-500/20 shrink-0">
-                          <ItemIcon className="h-3.5 w-3.5" />
-                        </div>
-                        <div>
-                          <p className="text-xs font-semibold text-white">{item.label}</p>
-                          <p className="text-[10px] text-zinc-500 font-mono">{item.date}</p>
-                        </div>
-                      </div>
-                      <span className={`px-2 py-0.5 rounded-full text-[10px] font-semibold ${requestStatusStyle(item.status)}`}>
-                        {requestStatusLabel(item.status)}
-                      </span>
-                    </div>
-                  );
-                })
+                <div className="py-6 text-center space-y-2">
+                  <p className="text-xs text-zinc-400">No recent emergency requests.</p>
+                  <Link
+                    to={ROUTES.USER.EMERGENCY}
+                    className="inline-block text-xs font-semibold text-rose-400 hover:text-rose-300"
+                  >
+                    Request emergency help →
+                  </Link>
+                </div>
               ) : (
                 recentRequests.map((req) => (
                   <Link

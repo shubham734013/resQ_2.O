@@ -3,6 +3,8 @@ import { env } from '../config/env.js';
 import { AmbulanceDriverModel, type AmbulanceDriverDocument } from '../models/AmbulanceDriver.js';
 import { AmbulanceModel, type AmbulanceDocument } from '../models/Ambulance.js';
 import { AmbulanceProviderModel } from '../models/AmbulanceProvider.js';
+import { DriverShiftModel } from '../models/DriverShift.js';
+import { VehicleInspectionModel } from '../models/VehicleInspection.js';
 import { TripModel } from '../models/Trip.js';
 import { DispatchJobModel } from '../models/DispatchJob.js';
 import { broadcastEvent } from './realtimeService.js';
@@ -51,7 +53,6 @@ export const isPlausibleLocationJump = (previous: { latitude?: number; longitude
   if (typeof previous.latitude !== 'number' || typeof previous.longitude !== 'number' || !(previous.timestamp instanceof Date)) return true;
   const elapsedMs = next.timestamp.getTime() - previous.timestamp.getTime();
   if (elapsedMs <= 0) return false;
-  if (env.NODE_ENV !== 'production') return true;
   // A long gap means the driver may have moved while offline; stale locations are not used as a velocity baseline.
   if (now.getTime() - previous.timestamp.getTime() > env.DRIVER_LOCATION_STALE_AFTER_MS * 4) return true;
   const distance = haversineMeters(previous.latitude, previous.longitude, next.latitude, next.longitude);
@@ -120,7 +121,9 @@ const applyLocation = async (ambulance: AmbulanceDocument & { _id: Types.ObjectI
 const publishDuty = (driverId: Types.ObjectId, ambulanceId: Types.ObjectId, data: Record<string, unknown>) => {
   const payload = { driverId: String(driverId), ambulanceId: String(ambulanceId), ...data };
   broadcastEvent(`driver:${driverId}`, 'driver:duty:update', payload);
+  broadcastEvent(`driver:${driverId}`, 'driver:status', payload);
   broadcastEvent(`ambulance:${ambulanceId}`, 'driver:duty:update', payload);
+  broadcastEvent('admin:fleet', 'driver:status', payload);
 };
 
 export const startDriverDuty = async (driverId: string, input: LocationInput) => {
@@ -159,6 +162,18 @@ export const startDriverDuty = async (driverId: string, input: LocationInput) =>
       }, { $set: { currentStatus: 'AVAILABLE' } }, { returnDocument: 'after', session }).exec();
       if (!changedAmbulance) throw new AppError('AMBULANCE_STATE_CONFLICT', 'Assigned ambulance changed state. Refresh and retry.', 409);
       const located = await applyLocation(changedAmbulance, input, now, session);
+      const blockingDefect = await VehicleInspectionModel.exists({
+        ambulanceId: located._id,
+        blocksDispatch: true,
+        resolvedAt: null,
+      }).session(session).exec();
+      if (blockingDefect) {
+        throw new AppError(
+          'INSPECTION_DEFECT_BLOCKING',
+          'Assigned ambulance has an unresolved safety-critical inspection defect.',
+          409,
+        );
+      }
       result = { driverId: String(did), ambulanceId: String(located._id), status: 'ONLINE', dutyState: 'AVAILABLE', locationUpdatedAt: located.locationUpdatedAt ?? now };
     });
   } finally {
@@ -166,6 +181,17 @@ export const startDriverDuty = async (driverId: string, input: LocationInput) =>
   }
   const completedResult = result as { driverId: string; ambulanceId: string; status: string; dutyState: string; locationUpdatedAt: Date } | null;
   if (!completedResult) throw new AppError('DUTY_START_FAILED', 'Duty could not be started. Retry after refreshing status.', 409);
+  const existingShift = await DriverShiftModel.findOne({ driverId: did, status: 'ACTIVE' }).exec();
+  if (!existingShift) {
+    const shift = await DriverShiftModel.create({
+      driverId: did,
+      ambulanceId: new Types.ObjectId(completedResult.ambulanceId),
+      startedAt: new Date(),
+      status: 'ACTIVE',
+      availabilityHistory: [{ status: 'ONLINE', changedAt: new Date(), reason: 'Shift started' }],
+    });
+    await AmbulanceDriverModel.findByIdAndUpdate(did, { $set: { currentShiftId: shift._id } }).exec();
+  }
   publishDuty(did, new Types.ObjectId(completedResult.ambulanceId), { status: completedResult.status, dutyState: completedResult.dutyState, locationUpdatedAt: completedResult.locationUpdatedAt, freshness: 'FRESH' });
   return { ...completedResult, trackingIntervalMs: env.DRIVER_LOCATION_UPDATE_INTERVAL_MS, staleAfterMs: env.DRIVER_LOCATION_STALE_AFTER_MS };
 };
@@ -251,7 +277,17 @@ export const endDriverDuty = async (driverId: string) => {
   const completedResult = result as { ambulanceId?: Types.ObjectId; status: 'OFFLINE'; dutyState: 'OFF_DUTY'; alreadyOffDuty?: boolean } | null;
   if (!completedResult) throw new AppError('DUTY_END_FAILED', 'Duty could not be ended. Retry after refreshing status.', 409);
   if (completedResult.ambulanceId) publishDuty(did, completedResult.ambulanceId, { status: completedResult.status, dutyState: completedResult.dutyState, freshness: 'STALE' });
-  return { status: completedResult.status, dutyState: completedResult.dutyState, alreadyOffDuty: Boolean(completedResult.alreadyOffDuty), updatedAt: new Date() };
+  const endNow = new Date();
+  const activeShift = await DriverShiftModel.findOne({ driverId: did, status: 'ACTIVE' }).sort({ startedAt: -1 }).exec();
+  if (activeShift) {
+    activeShift.endedAt = endNow;
+    activeShift.durationSeconds = Math.max(0, Math.round((endNow.getTime() - activeShift.startedAt.getTime()) / 1000));
+    activeShift.status = 'COMPLETED';
+    activeShift.availabilityHistory.push({ status: 'OFFLINE', changedAt: endNow, reason: 'Shift ended' });
+    await activeShift.save();
+  }
+  await AmbulanceDriverModel.findByIdAndUpdate(did, { $unset: { currentShiftId: 1, currentBreakStartedAt: 1 } }).exec();
+  return { status: completedResult.status, dutyState: completedResult.dutyState, alreadyOffDuty: Boolean(completedResult.alreadyOffDuty), updatedAt: endNow };
 };
 
 export const updateDriverLocation = async (driverId: string, input: LocationInput) => {

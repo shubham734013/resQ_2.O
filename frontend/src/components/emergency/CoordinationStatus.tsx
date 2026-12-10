@@ -8,7 +8,6 @@ import {
   Phone,
   ShieldAlert,
   ArrowRight,
-  Info,
   Loader2,
   AlertTriangle,
   X,
@@ -19,7 +18,7 @@ import {
 } from 'lucide-react';
 import { useNavigate } from 'react-router-dom';
 import type { Facility } from '../../types/facility';
-import { emergencyApi } from '../../services/emergencyApi';
+import { emergencyApi, emergencyCancellationErrorMessage } from '../../services/emergencyApi';
 
 export interface CoordinationStatusProps {
   facility: Facility;
@@ -54,10 +53,7 @@ export const CoordinationStatus = ({
   const data = request.data;
   const requestSubmitted = Boolean(emergencyRequestId);
   const ready = Boolean(data) || requestSubmitted;
-  const isCancellable =
-    ready &&
-    data?.status &&
-    ['RECEIVED', 'REVIEWING', 'PREPARING', 'AMBULANCE_COORDINATION'].includes(data.status);
+  const isCancellable = Boolean(ready && data?.canCancel);
 
   const statusLabel =
     data?.status === 'AMBULANCE_COORDINATION'
@@ -106,8 +102,8 @@ export const CoordinationStatus = ({
       await queryClient.invalidateQueries({ queryKey: ['emergency-request', emergencyRequestId] });
       setShowExitModal(false);
       onExit();
-    } catch {
-      setCancelError('We could not cancel the emergency request. Try again.');
+    } catch (error) {
+      setCancelError(emergencyCancellationErrorMessage(error));
     } finally {
       setIsCancelling(false);
     }
@@ -125,6 +121,8 @@ export const CoordinationStatus = ({
           </div>
           <h2 className="mt-3 text-2xl md:text-3xl font-light text-zinc-100 tracking-tight">Emergency request</h2>
         </div>
+
+        {emergencyRequestId && <LiveAmbulanceTracking emergencyRequestId={emergencyRequestId} />}
 
         {/* Destination Card in Dark Glass */}
         <div className="bg-white/[0.03] backdrop-blur-xl border border-white/10 rounded-2xl p-5 sm:p-6 flex items-start justify-between gap-4 shadow-xl">
@@ -163,9 +161,6 @@ export const CoordinationStatus = ({
               </div>
             </div>
             <p className="font-mono text-lg font-bold text-emerald-100 pt-1 tracking-wider">{data?.requestCode ?? emergencyRequestId}</p>
-            <p className="text-xs text-zinc-400 leading-relaxed pt-1">
-              Your request is in the hospital&apos;s list. The emergency team has been told and is checking what care is needed.
-            </p>
           </div>
         )}
 
@@ -191,11 +186,6 @@ export const CoordinationStatus = ({
               <div className="font-mono text-3xl sm:text-4xl font-extrabold tracking-[0.25em] text-white bg-black/50 px-5 py-2.5 rounded-xl border border-white/15 select-all shadow-inner">
                 {data.pickupOtp}
               </div>
-              <p className="text-xs text-indigo-200/90 max-w-xs font-light leading-relaxed">
-                {data.pickupOtpVerified
-                  ? 'The ambulance team confirmed your pickup. You are on your way to the hospital.'
-                  : 'Give this 6-digit code to the ambulance driver when they arrive. This lets you get in.'}
-              </p>
             </div>
           </div>
         )}
@@ -235,8 +225,6 @@ export const CoordinationStatus = ({
             )}
           </div>
         )}
-
-        {emergencyRequestId && <LiveAmbulanceTracking emergencyRequestId={emergencyRequestId} />}
 
         {error && (
           <div role="alert" className="rounded-2xl border border-amber-500/30 bg-amber-500/10 p-4 flex items-start gap-3 text-xs text-amber-200 backdrop-blur-md">
@@ -287,12 +275,6 @@ export const CoordinationStatus = ({
           </ol>
         </div>
 
-        <div className="p-4 bg-white/[0.02] border border-white/10 rounded-2xl text-xs text-zinc-400 flex items-start gap-3">
-          <Info className="w-4 h-4 text-rose-400 shrink-0 mt-0.5" />
-          <p className="leading-relaxed">
-            <strong className="text-zinc-200">Important:</strong> ResQ can help you contact a hospital and find the way. The hospital decides if it can take you. Ambulance help depends on what local services can provide.
-          </p>
-        </div>
       </div>
 
       <div className="pt-6 sticky bottom-0 bg-[#070709]/85 backdrop-blur-xl py-4 border-t border-white/10 -mx-4 px-4 sm:mx-0 sm:px-0 space-y-3 z-20">

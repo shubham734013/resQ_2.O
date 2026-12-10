@@ -1,11 +1,16 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import { authApi, AuthApiError } from '../services/authApi';
-import type { AmbulanceDriverRegistrationRequest, AuthState, AuthUser, HospitalRegistrationRequest, LoginRequest, SocialAuthRequest, UserRegistrationRequest, UserRole } from '../types/auth';
+import type { AmbulanceDriverRegistrationRequest, AuthState, AuthUser, HospitalRegistrationRequest, HospitalStaffLoginRequest, LoginRequest, SocialAuthRequest, UserRegistrationRequest, UserRole } from '../types/auth';
 
 interface AuthContextValue extends AuthState {
   role: UserRole | null;
   login:(input:LoginRequest)=>Promise<AuthUser>;
+  loginHospitalStaff:(input:HospitalStaffLoginRequest)=>Promise<
+    | {mfaRequired:true;mfaToken:string;user:{email:string;name:string;role:'HOSPITAL';staffRole:string}}
+    | {mfaRequired:false;user:AuthUser}
+  >;
+  verifyHospitalStaffMfaLogin:(input:{mfaToken:string;code:string})=>Promise<AuthUser>;
   socialLogin:(provider:'google'|'microsoft',input:SocialAuthRequest)=>Promise<AuthUser>;
   register:{user:(input:UserRegistrationRequest)=>Promise<AuthUser>;hospital:(input:HospitalRegistrationRequest)=>Promise<AuthUser>;ambulanceDriver:(input:AmbulanceDriverRegistrationRequest)=>Promise<AuthUser>};
   logout:()=>Promise<void>;
@@ -85,6 +90,36 @@ export const AuthProvider=({children}:{children:ReactNode})=>{
       throw error;
     }
   },[queryClient,setAuthenticatedUser]);
+  const loginHospitalStaff=useCallback(async(input:HospitalStaffLoginRequest)=>{
+    const operationVersion=++authOperationVersion.current;
+    try{
+      const response=await authApi.hospitalStaffLogin(input);
+      if ('mfaRequired' in response.data) {
+        queryClient.clear();
+        if(operationVersion===authOperationVersion.current)setAuthenticatedUser(null);
+        return response.data;
+      }
+      const user=response.data.user as AuthUser;
+      queryClient.clear();
+      if(operationVersion===authOperationVersion.current)setAuthenticatedUser(user);
+      return {mfaRequired:false as const,user};
+    }catch(error){
+      if(operationVersion===authOperationVersion.current)setAuthenticatedUser(null);
+      throw error;
+    }
+  },[queryClient,setAuthenticatedUser]);
+  const verifyHospitalStaffMfaLogin=useCallback(async(input:{mfaToken:string;code:string})=>{
+    const operationVersion=++authOperationVersion.current;
+    try{
+      const user=getUserFromResponse(await authApi.verifyHospitalStaffMfaLogin(input));
+      queryClient.clear();
+      if(operationVersion===authOperationVersion.current)setAuthenticatedUser(user);
+      return user;
+    }catch(error){
+      if(operationVersion===authOperationVersion.current)setAuthenticatedUser(null);
+      throw error;
+    }
+  },[queryClient,setAuthenticatedUser]);
   const socialLogin=useCallback(async(provider:'google'|'microsoft',input:SocialAuthRequest)=>{
     const operationVersion=++authOperationVersion.current;
     try{
@@ -119,7 +154,7 @@ export const AuthProvider=({children}:{children:ReactNode})=>{
   },[queryClient,setAuthenticatedUser]);
   const registerHospital=useCallback(async(input:HospitalRegistrationRequest)=>(await authApi.registerHospital(input)).data,[]);
   const registerAmbulanceDriver=useCallback(async(input:AmbulanceDriverRegistrationRequest)=>(await authApi.registerAmbulanceDriver(input)).data,[]);
-  const value=useMemo<AuthContextValue>(()=>({...state,role:state.user?.role??null,login,socialLogin,register:{user:registerUser,hospital:registerHospital,ambulanceDriver:registerAmbulanceDriver},logout,refreshUser}),[state,login,socialLogin,registerUser,registerHospital,registerAmbulanceDriver,logout,refreshUser]);
+  const value=useMemo<AuthContextValue>(()=>({...state,role:state.user?.role??null,login,loginHospitalStaff,verifyHospitalStaffMfaLogin,socialLogin,register:{user:registerUser,hospital:registerHospital,ambulanceDriver:registerAmbulanceDriver},logout,refreshUser}),[state,login,loginHospitalStaff,verifyHospitalStaffMfaLogin,socialLogin,registerUser,registerHospital,registerAmbulanceDriver,logout,refreshUser]);
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;
 };
 // eslint-disable-next-line react-refresh/only-export-components

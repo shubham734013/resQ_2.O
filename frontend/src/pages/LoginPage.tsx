@@ -2,6 +2,7 @@ import { useCallback, useState } from 'react';
 import type { FormEvent } from 'react';
 import { Link, useLocation, useNavigate } from 'react-router-dom';
 import { motion } from 'framer-motion';
+import { useQueryClient } from '@tanstack/react-query';
 import {
   ShieldAlert,
   Loader2,
@@ -17,7 +18,7 @@ import {
 import { useAuth } from '../context/AuthContext';
 import { authApi, AuthApiError } from '../services/authApi';
 import { SocialAuthButtons } from '../components/auth/SocialAuthButtons';
-import type { LoginRoleHint, UserRole } from '../types/auth';
+import type { AdminMfaSetupResponse, LoginRoleHint, UserRole } from '../types/auth';
 import { ROLE_HOMES, isPathAllowedForRole } from '../routes/routePaths';
 
 interface RoleTab {
@@ -33,6 +34,8 @@ const ROLE_TABS: RoleTab[] = [
   { value: 'AMBULANCE_DRIVER', label: 'Driver', icon: Navigation, sub: 'Field responder' },
 ];
 
+type AdminAuthStep = 'credentials' | 'setup' | 'setup-complete' | 'verify';
+
 const errorMessage = (error: unknown): string => {
   if (error instanceof AuthApiError) {
     if (error.code === 'ACCOUNT_PENDING')
@@ -42,6 +45,10 @@ const errorMessage = (error: unknown): string => {
     if (error.code === 'ACCOUNT_REJECTED')
       return 'Your sign-up was not approved.';
     if (error.code === 'INVALID_CREDENTIALS') return 'Your email or password is not right.';
+    if (error.code === 'INVALID_MFA_CODE') return 'That verification code is not valid. Check your authenticator and try again.';
+    if (error.code === 'MFA_CODE_REPLAYED') return 'That code has already been used. Enter the newest code from your authenticator.';
+    if (error.code === 'MFA_TOKEN_EXPIRED' || error.code === 'MFA_SETUP_TOKEN_EXPIRED')
+      return 'This admin sign-in has expired. Start again to get a new verification request.';
     if (error.code === 'ROLE_MISMATCH')
       return 'This sign-in is linked to a different ResQ account type.';
     if (error.code === 'SOCIAL_AUTH_NOT_CONFIGURED')
@@ -60,6 +67,7 @@ const errorMessage = (error: unknown): string => {
 
 export const LoginPage = ({ admin = false }: { admin?: boolean }) => {
   const { login, refreshUser, logout } = useAuth();
+  const queryClient = useQueryClient();
   const navigate = useNavigate();
   const location = useLocation();
 
@@ -77,6 +85,11 @@ export const LoginPage = ({ admin = false }: { admin?: boolean }) => {
   const [roleHint, setRoleHint] = useState<LoginRoleHint>(initialRoleHint);
   const [error, setError] = useState('');
   const [isSubmitting, setIsSubmitting] = useState(false);
+  const [adminAuthStep, setAdminAuthStep] = useState<AdminAuthStep>('credentials');
+  const [adminMfaToken, setAdminMfaToken] = useState('');
+  const [adminMfaSetupToken, setAdminMfaSetupToken] = useState('');
+  const [adminMfaSetup, setAdminMfaSetup] = useState<AdminMfaSetupResponse['data'] | null>(null);
+  const [mfaCode, setMfaCode] = useState('');
 
   const finishLogin = useCallback(
     (user: { role: UserRole }) => {
@@ -87,32 +100,76 @@ export const LoginPage = ({ admin = false }: { admin?: boolean }) => {
     [location.state, navigate]
   );
 
+  const finishAdminAuthentication = async () => {
+    queryClient.clear();
+    const authenticated = await refreshUser();
+    if (!authenticated || authenticated.role !== 'ADMIN') {
+      setError('Admin sign-in was not completed. Verify your admin credentials and try again.');
+      return;
+    }
+    finishLogin(authenticated);
+  };
+
+  const handleAdminLoginResponse = async (response: Awaited<ReturnType<typeof authApi.adminLogin>>) => {
+    const result = response.data;
+    if ('mfaRequired' in result && result.mfaRequired) {
+      setAdminMfaToken(result.mfaToken);
+      setAdminAuthStep('verify');
+      setMfaCode('');
+      return;
+    }
+    if ('mfaSetupRequired' in result && result.mfaSetupRequired) {
+      setAdminMfaSetupToken(result.mfaSetupToken);
+      const setup = await authApi.adminMfaSetup(result.mfaSetupToken);
+      setAdminMfaSetup(setup.data);
+      setAdminAuthStep('setup');
+      setMfaCode('');
+      return;
+    }
+    if (result.user.role !== 'ADMIN') {
+      setError('This is not an admin account.');
+      return;
+    }
+    await finishAdminAuthentication();
+  };
+
+  const startAdminLogin = async () => {
+    const response = await authApi.adminLogin({ email, password });
+    await handleAdminLoginResponse(response);
+  };
+
   const handleSubmit = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     setError('');
-    if (!email.trim() || !password) {
+    if ((!admin || adminAuthStep === 'credentials') && (!email.trim() || !password)) {
       setError('Enter your email and password.');
+      return;
+    }
+    if (admin && (adminAuthStep === 'setup' || adminAuthStep === 'verify') && !mfaCode.trim()) {
+      setError('Enter the verification code from your authenticator.');
       return;
     }
     setIsSubmitting(true);
     try {
       if (admin) {
-        const user = (await authApi.adminLogin({ email, password })).data.user;
-        if (user.role !== 'ADMIN') {
-          setError('This is not an admin account.');
-          return;
+        if (adminAuthStep === 'credentials') {
+          await startAdminLogin();
+        } else if (adminAuthStep === 'setup') {
+          const result = await authApi.adminMfaConfirmSetup(adminMfaSetupToken, mfaCode);
+          if (!result.data.success) {
+            setError('We could not enable admin verification. Please try again.');
+            return;
+          }
+          setAdminAuthStep('setup-complete');
+          setMfaCode('');
+        } else if (adminAuthStep === 'verify') {
+          const result = await authApi.adminMfaVerifyLogin({ mfaToken: adminMfaToken, code: mfaCode });
+          if (result.data.user.role !== 'ADMIN') {
+            setError('This is not an admin account.');
+            return;
+          }
+          await finishAdminAuthentication();
         }
-        try {
-          localStorage.setItem('resq_has_session', 'true');
-        } catch {
-          /* ignore */
-        }
-        const authenticated = await refreshUser();
-        if (!authenticated) {
-          setError('We could not sign you in. Please try again.');
-          return;
-        }
-        finishLogin(authenticated);
       } else {
         const user = await login({ email, password, roleHint });
         if (user.role !== roleHint) {
@@ -129,6 +186,27 @@ export const LoginPage = ({ admin = false }: { admin?: boolean }) => {
     } finally {
       setIsSubmitting(false);
     }
+  };
+
+  const continueAdminSignIn = async () => {
+    setError('');
+    setIsSubmitting(true);
+    try {
+      await startAdminLogin();
+    } catch (err) {
+      setError(errorMessage(err));
+    } finally {
+      setIsSubmitting(false);
+    }
+  };
+
+  const restartAdminSignIn = () => {
+    setAdminAuthStep('credentials');
+    setAdminMfaToken('');
+    setAdminMfaSetupToken('');
+    setAdminMfaSetup(null);
+    setMfaCode('');
+    setError('');
   };
 
 
@@ -176,8 +254,32 @@ export const LoginPage = ({ admin = false }: { admin?: boolean }) => {
           {/* Heading */}
           <div className="mb-8">
             <h1 className="text-2xl sm:text-3xl font-light tracking-tight text-white mb-2">
-              {admin ? 'Admin sign in' : 'Sign in to resQ'}
+              {admin
+                ? adminAuthStep === 'setup'
+                  ? 'Set up admin verification'
+                  : adminAuthStep === 'setup-complete'
+                  ? 'Save your recovery codes'
+                  : adminAuthStep === 'verify'
+                  ? 'Verify admin sign in'
+                  : 'Admin sign in'
+                : 'Sign in to resQ'}
             </h1>
+            {admin && adminAuthStep !== 'credentials' && (
+              <p className="text-sm text-zinc-400">
+                {adminAuthStep === 'setup' || adminAuthStep === 'setup-complete'
+                  ? 'Use an authenticator app to protect your admin account.'
+                  : `Enter the current code from your authenticator${email ? ` for ${email}` : ''}.`}
+              </p>
+            )}
+            {admin && adminAuthStep !== 'credentials' && (
+              <button
+                type="button"
+                onClick={restartAdminSignIn}
+                className="mt-3 text-xs text-rose-300 hover:text-rose-200"
+              >
+                Start admin sign-in over
+              </button>
+            )}
           </div>
 
           {/* Role Segmented Pill Bar — Non-Admin Only */}
@@ -232,15 +334,15 @@ export const LoginPage = ({ admin = false }: { admin?: boolean }) => {
                 initial={{ opacity: 0, y: -6 }}
                 animate={{ opacity: 1, y: 0 }}
                 role="alert"
-                className="rounded-xl px-4 py-3 bg-rose-500/10 border border-rose-500/20 text-rose-300 text-xs flex items-center gap-2.5 leading-relaxed"
+                className="flex w-full min-w-0 items-start gap-3 rounded-xl border border-rose-500/25 bg-rose-500/[0.08] px-3.5 py-3 text-sm leading-5 text-rose-200"
               >
-                <AlertCircle className="h-4 w-4 text-rose-400 shrink-0" />
-                <span>{error}</span>
+                <AlertCircle className="mt-0.5 h-4 w-4 shrink-0 text-rose-300" />
+                <span className="min-w-0 flex-1 break-words">{error}</span>
               </motion.div>
             )}
 
-            {/* Email Field */}
-            <div>
+            {/* Email and password are only needed to begin admin authentication. */}
+            {(!admin || adminAuthStep === 'credentials') && <div>
               <label className="block text-[11px] font-mono uppercase tracking-wider text-zinc-400 mb-2">
                 Email
               </label>
@@ -254,10 +356,9 @@ export const LoginPage = ({ admin = false }: { admin?: boolean }) => {
                 placeholder="you@resq-domain.org"
                 className="w-full h-12 px-4 rounded-xl bg-zinc-900/80 border border-white/10 text-zinc-100 placeholder:text-zinc-500 text-sm focus:border-rose-500/60 focus:ring-1 focus:ring-rose-500/30 outline-none transition-all shadow-inner"
               />
-            </div>
+            </div>}
 
-            {/* Password Field */}
-            <div>
+            {(!admin || adminAuthStep === 'credentials') && <div>
               <div className="flex items-center justify-between mb-2">
                 <label className="block text-[11px] font-mono uppercase tracking-wider text-zinc-400">
                   Password
@@ -290,12 +391,68 @@ export const LoginPage = ({ admin = false }: { admin?: boolean }) => {
                   {showPassword ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
                 </button>
               </div>
-            </div>
+            </div>}
+
+            {admin && (adminAuthStep === 'setup' || adminAuthStep === 'setup-complete') && adminMfaSetup && (
+              <div className="space-y-4 rounded-xl border border-white/10 bg-white/[0.03] p-4">
+                {adminAuthStep === 'setup' ? (
+                  <>
+                    <p className="text-sm text-zinc-300">
+                      Add this account to an authenticator app using the setup key or URI, then enter its six-digit code.
+                    </p>
+                    <div>
+                      <label className="mb-2 block text-[11px] font-mono uppercase tracking-wider text-zinc-400">
+                        Setup key
+                      </label>
+                      <input
+                        readOnly
+                        value={adminMfaSetup.secret}
+                        className="w-full rounded-lg border border-white/10 bg-zinc-900 px-3 py-2 font-mono text-sm text-zinc-100"
+                      />
+                    </div>
+                    <details className="text-xs text-zinc-400">
+                      <summary className="cursor-pointer">Show authenticator setup URI</summary>
+                      <p className="mt-2 break-all rounded-lg bg-zinc-900 p-3 font-mono">{adminMfaSetup.otpauthUri}</p>
+                    </details>
+                  </>
+                ) : (
+                  <>
+                    <p className="text-sm text-zinc-300">
+                      Store these recovery codes somewhere safe. Each code can only be used once.
+                    </p>
+                    <div className="grid grid-cols-2 gap-2 rounded-lg bg-zinc-900 p-3 font-mono text-sm text-zinc-100">
+                      {adminMfaSetup.recoveryCodes.map((code) => <span key={code}>{code}</span>)}
+                    </div>
+                  </>
+                )}
+              </div>
+            )}
+
+            {admin && (adminAuthStep === 'setup' || adminAuthStep === 'verify') && (
+              <div>
+                <label className="mb-2 block text-[11px] font-mono uppercase tracking-wider text-zinc-400">
+                  Authenticator code
+                </label>
+                <input
+                  required
+                  disabled={isSubmitting}
+                  value={mfaCode}
+                  onChange={(event) => setMfaCode(event.target.value)}
+                  type="text"
+                  inputMode="numeric"
+                  autoComplete="one-time-code"
+                  maxLength={12}
+                  placeholder="Enter verification code"
+                  className="w-full h-12 px-4 rounded-xl bg-zinc-900/80 border border-white/10 text-zinc-100 placeholder:text-zinc-500 text-sm focus:border-rose-500/60 focus:ring-1 focus:ring-rose-500/30 outline-none transition-all shadow-inner"
+                />
+              </div>
+            )}
 
             {/* Submit Button */}
             <div className="pt-1">
               <button
-                type="submit"
+                type={admin && adminAuthStep === 'setup-complete' ? 'button' : 'submit'}
+                onClick={admin && adminAuthStep === 'setup-complete' ? continueAdminSignIn : undefined}
                 disabled={isSubmitting}
                 className="w-full h-12 rounded-xl text-sm font-semibold text-white bg-gradient-to-r from-rose-600 via-rose-600 to-rose-500 hover:from-rose-500 hover:to-rose-600 flex items-center justify-center gap-2 shadow-lg shadow-rose-600/30 hover:scale-[1.01] active:scale-[0.99] btn-shimmer transition-all duration-200 disabled:opacity-50 cursor-pointer"
               >
@@ -306,7 +463,15 @@ export const LoginPage = ({ admin = false }: { admin?: boolean }) => {
                   </>
                 ) : (
                   <>
-                    <span>Sign in</span>
+                    <span>
+                      {adminAuthStep === 'setup'
+                        ? 'Enable verification'
+                        : adminAuthStep === 'setup-complete'
+                        ? 'Continue to sign in'
+                        : adminAuthStep === 'verify'
+                        ? 'Verify and sign in'
+                        : 'Sign in'}
+                    </span>
                     <ArrowRight className="h-4 w-4" />
                   </>
                 )}
@@ -341,6 +506,12 @@ export const LoginPage = ({ admin = false }: { admin?: boolean }) => {
                     className="font-semibold text-white hover:text-rose-300 transition-colors"
                   >
                     Create an account
+                  </Link>
+                </p>
+                <p className="text-xs text-zinc-500 font-light">
+                  Hospital staff?{' '}
+                  <Link to="/hospital/staff/access" className="font-semibold text-zinc-300 hover:text-rose-300 transition-colors">
+                    Staff sign in
                   </Link>
                 </p>
               </div>

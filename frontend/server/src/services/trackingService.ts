@@ -9,7 +9,7 @@ import { DispatchJobModel } from '../models/DispatchJob.js';
 import { EmergencyRequestModel } from '../models/EmergencyRequest.js';
 import { HospitalModel } from '../models/Hospital.js';
 import { TripModel } from '../models/Trip.js';
-import { calculateGoogleRoutes } from './mapsService.js';
+import { calculateTomTomRoutes } from './mapsService.js';
 import { AppError } from '../utils/AppError.js';
 
 const TERMINAL_TRIP_STATUSES = ['COMPLETED', 'CANCELLED'];
@@ -49,9 +49,9 @@ export const getEmergencyTrackingSnapshot = async (identity: AuthenticatedIdenti
   let location: null | Record<string, unknown> = null;
   if (accepted && trip) {
     const vehicle = await AmbulanceModel.findById(trip.ambulanceId).select('vehicleNumber registrationNumber ambulanceType currentLatitude currentLongitude locationUpdatedAt locationSourceTimestamp locationAccuracyMeters').lean().exec();
-    const driver = trip.driverId ? await AmbulanceDriverModel.findById(trip.driverId).select('fullName').lean().exec() : null;
+    const driver = trip.driverId ? await AmbulanceDriverModel.findById(trip.driverId).select('fullName phone').lean().exec() : null;
     if (vehicle) {
-      ambulance = { id: String(trip.ambulanceId), vehicleNumber: vehicle.vehicleNumber, registrationNumber: vehicle.registrationNumber, ambulanceType: vehicle.ambulanceType, driverName: driver?.fullName ?? null };
+      ambulance = { id: String(trip.ambulanceId), vehicleNumber: vehicle.vehicleNumber, registrationNumber: vehicle.registrationNumber, ambulanceType: vehicle.ambulanceType, driverName: driver?.fullName ?? null, driverPhone: driver?.phone ?? null };
       const hasCoords = typeof vehicle.currentLatitude === 'number' && typeof vehicle.currentLongitude === 'number';
       const updatedAt = vehicle.locationUpdatedAt ? new Date(vehicle.locationUpdatedAt) : null;
       const ageMs = updatedAt ? Date.now() - updatedAt.getTime() : Number.POSITIVE_INFINITY;
@@ -92,8 +92,13 @@ export const getTripTrackingSnapshot = async (identity: AuthenticatedIdentity, t
   return snapshot;
 };
 
-type RouteResult = Awaited<ReturnType<typeof calculateGoogleRoutes>>;
-const routeCache = new Map<string, { expiresAt: number; promise: Promise<RouteResult> }>();
+type RouteResult = Awaited<ReturnType<typeof calculateTomTomRoutes>>;
+const routeCache = new Map<string, {
+  expiresAt: number;
+  destinationLatitude: number;
+  destinationLongitude: number;
+  promise: Promise<RouteResult>;
+}>();
 export const getTripNavigationRoute = async (identity: AuthenticatedIdentity, tripId: string): Promise<RouteResult> => {
   const snapshot = await getTripTrackingSnapshot(identity, tripId);
   if (!snapshot.trip || !snapshot.trackingActive || ['AT_HOSPITAL', 'COMPLETED', 'CANCELLED'].includes(snapshot.trip.status)) throw new AppError('TRIP_NOT_NAVIGATING', 'This trip does not have an active navigation route.', 409);
@@ -101,14 +106,23 @@ export const getTripNavigationRoute = async (identity: AuthenticatedIdentity, tr
   const destination = snapshot.routeTarget === 'HOSPITAL' ? snapshot.hospital : snapshot.pickup;
   if (typeof destination.latitude !== 'number' || typeof destination.longitude !== 'number') throw new AppError('DESTINATION_COORDINATES_MISSING', 'Navigation destination coordinates are unavailable.', 409);
   const origin = { latitude: snapshot.location.latitude, longitude: snapshot.location.longitude };
-  // Quantization and a 20-second TTL avoid a Google Routes request for every 3–5 second GPS fix.
-  // One cached route per trip/phase caps route API calls at one per 20 seconds even if GPS crosses several grid cells.
+  // The TTL avoids routing requests for every GPS fix; a changed destination invalidates the cached route.
   const key = [tripId, snapshot.routeTarget].join(':');
   const now = Date.now();
   const cached = routeCache.get(key);
-  if (cached && cached.expiresAt > now) return cached.promise;
-  const promise = calculateGoogleRoutes({ origin, destination: { latitude: destination.latitude, longitude: destination.longitude }, travelMode: 'DRIVE', routingPreference: 'TRAFFIC_AWARE' });
-  routeCache.set(key, { expiresAt: now + 20_000, promise });
+  if (
+    cached &&
+    cached.expiresAt > now &&
+    cached.destinationLatitude === destination.latitude &&
+    cached.destinationLongitude === destination.longitude
+  ) return cached.promise;
+  const promise = calculateTomTomRoutes({ origin, destination: { latitude: destination.latitude, longitude: destination.longitude }, travelMode: 'DRIVE', routingPreference: 'TRAFFIC_AWARE' });
+  routeCache.set(key, {
+    expiresAt: now + 20_000,
+    destinationLatitude: destination.latitude,
+    destinationLongitude: destination.longitude,
+    promise,
+  });
   while (routeCache.size > 200) routeCache.delete(routeCache.keys().next().value as string);
   try { return await promise; } catch (error) { if (routeCache.get(key)?.promise === promise) routeCache.delete(key); throw error; }
 };

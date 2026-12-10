@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { createEmergencyRequestSchema, emergencyDiscoveryQuerySchema, EMERGENCY_CATEGORY_IDS } from './schemas/emergency.js';
+import { createEmergencyRequestSchema, emergencyDiscoveryQuerySchema, emergencyMessageSchema, EMERGENCY_CATEGORY_IDS } from './schemas/emergency.js';
 import { HOSPITAL_EMERGENCY_STATUSES } from './models/EmergencyRequest.js';
 
 process.env.NODE_ENV = 'test';
@@ -31,6 +31,21 @@ test('SOS creation validates category when supplied and requires valid confirmed
   assert.equal(createEmergencyRequestSchema.safeParse({ ...validRequest, hospitalId: 'bad-id' }).success, false);
 });
 
+test('SOS creation validates patient details when requesting for someone else', () => {
+  const forSomeoneElse = {
+    ...validRequest,
+    isForSomeoneElse: true,
+    patientName: 'Alex Patient',
+    patientPhone: '+15551234567',
+  };
+  assert.equal(createEmergencyRequestSchema.safeParse(forSomeoneElse).success, true);
+  assert.equal(createEmergencyRequestSchema.safeParse({ ...forSomeoneElse, patientAge: 0 }).success, true);
+  assert.equal(createEmergencyRequestSchema.safeParse({ ...forSomeoneElse, patientAge: 121 }).success, false);
+  assert.equal(createEmergencyRequestSchema.safeParse({ ...forSomeoneElse, patientName: undefined }).success, false);
+  assert.equal(createEmergencyRequestSchema.safeParse({ ...forSomeoneElse, patientPhone: undefined }).success, false);
+  assert.equal(createEmergencyRequestSchema.safeParse({ ...validRequest, patientName: 'Alex Patient' }).success, false);
+});
+
 test('SOS discovery validates location, category, radius and route-refresh option', () => {
   const query = emergencyDiscoveryQuerySchema.parse({
     latitude: '26.9124',
@@ -44,6 +59,15 @@ test('SOS discovery validates location, category, radius and route-refresh optio
   assert.equal(emergencyDiscoveryQuerySchema.safeParse({ latitude: '91', longitude: '75', category: 'other' }).success, false);
   assert.equal(emergencyDiscoveryQuerySchema.safeParse({ latitude: '26', longitude: '75', category: 'not-a-category' }).success, false);
   assert.equal(emergencyDiscoveryQuerySchema.safeParse({ latitude: '26', longitude: '75', category: 'other', radiusMeters: '0' }).success, false);
+});
+
+test('emergency messages require trimmed, non-empty text within the message limit', () => {
+  assert.deepEqual(emergencyMessageSchema.parse({ body: '  Need help at the entrance.  ' }), {
+    body: 'Need help at the entrance.',
+  });
+  assert.equal(emergencyMessageSchema.safeParse({ body: '   ' }).success, false);
+  assert.equal(emergencyMessageSchema.safeParse({ body: 'x'.repeat(1001) }).success, false);
+  assert.equal(emergencyMessageSchema.safeParse({ body: 'Hello', extra: true }).success, false);
 });
 
 test('hospital capability matching is category-aware', () => {

@@ -6,6 +6,7 @@ import { UserModel } from './models/User.js';
 import { HospitalModel } from './models/Hospital.js';
 import { EmergencyRequestModel } from './models/EmergencyRequest.js';
 import { HospitalPatientModel } from './models/HospitalPatient.js';
+import { TripModel } from './models/Trip.js';
 
 process.env.NODE_ENV ??= 'test';
 process.env.MONGODB_URI ??= 'mongodb://127.0.0.1:27017/resq_test';
@@ -16,7 +17,7 @@ process.env.RESQ_ADMIN_PASSWORD ??= 'test-only-password-long';
 
 const uri = process.env.SOS_TEST_MONGODB_URI || process.env.TEST_MONGODB_URI;
 const enabled = Boolean(uri && /test|sos/i.test(new URL(uri).pathname));
-const { createEmergencyRequest, cancelUserEmergencyRequest } = await import('./services/emergencyService.js');
+const { createEmergencyRequest, getUserEmergencyRequest, cancelUserEmergencyRequest } = await import('./services/emergencyService.js');
 
 test('SOS persists a hospital case, safely replays idempotent requests, rejects key reuse, and cancels both records', { skip: !enabled }, async () => {
   if (!uri) return;
@@ -49,7 +50,7 @@ test('SOS persists a hospital case, safely replays idempotent requests, rejects 
 
     const input = {
       hospitalId: String(hospitalId), situationType: 'Chest Pain', category: 'chest_pain' as const,
-      location: 'Confirmed test pickup', latitude: 26.9124, longitude: 75.7873,
+      location: 'Confirmed test pickup', latitude: 26.9124, longitude: 75.7873, isForSomeoneElse: false,
     };
     const first = await createEmergencyRequest(String(userId), input, idempotencyKey);
     const retry = await createEmergencyRequest(String(userId), input, idempotencyKey);
@@ -66,6 +67,21 @@ test('SOS persists a hospital case, safely replays idempotent requests, rejects 
       /already used for a different SOS payload/i,
     );
 
+    await TripModel.create({
+      emergencyRequestId: new Types.ObjectId(first.id),
+      ambulanceId: new Types.ObjectId(),
+      destinationHospitalId: hospitalId,
+      status: 'TO_PICKUP',
+      statusHistory: [],
+    });
+    assert.equal((await getUserEmergencyRequest(String(userId), first.id)).canCancel, false);
+    await assert.rejects(
+      () => cancelUserEmergencyRequest(String(userId), first.id),
+      /transport has started/i,
+    );
+    await TripModel.deleteMany({ emergencyRequestId: new Types.ObjectId(first.id) });
+    assert.equal((await getUserEmergencyRequest(String(userId), first.id)).canCancel, true);
+
     const cancelled = await cancelUserEmergencyRequest(String(userId), first.id);
     assert.equal(cancelled.status, 'CANCELLED');
     const [savedEmergency, savedPatient] = await Promise.all([
@@ -79,6 +95,7 @@ test('SOS persists a hospital case, safely replays idempotent requests, rejects 
   } finally {
     await Promise.all([
       HospitalPatientModel.deleteMany({ hospitalId, emergencyId: { $exists: true } }),
+      TripModel.deleteMany({ emergencyRequestId: { $in: await EmergencyRequestModel.find({ userId }).distinct('_id') } }),
       EmergencyRequestModel.deleteMany({ userId }),
       HospitalModel.deleteMany({ _id: hospitalId }),
       UserModel.deleteMany({ _id: userId }),

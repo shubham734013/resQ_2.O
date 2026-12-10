@@ -21,13 +21,14 @@ export const HospitalAnalyticsPage = () => {
       <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4">
         <div>
           <h1 className="text-2xl font-bold tracking-tight text-zinc-100">Hospital reports</h1>
-          <p className="text-xs text-zinc-400 mt-1">Emergency requests, patients, and open resources.</p>
         </div>
-        <div className="flex items-center gap-2.5 text-xs font-mono text-emerald-300 bg-emerald-500/10 px-4 py-2 rounded-xl border border-emerald-500/20 backdrop-blur-xl shadow-lg shadow-emerald-950/20">
-          <span className="w-2 h-2 rounded-full bg-emerald-400 animate-pulse" />
-          <ShieldCheck className="h-4 w-4 text-emerald-400" />
-          <span>NABH / ABDM Accreditation Tier 1</span>
-        </div>
+        {profile.data?.verificationStatus && (
+          <div className="flex items-center gap-2.5 text-xs font-mono text-emerald-300 bg-emerald-500/10 px-4 py-2 rounded-xl border border-emerald-500/20 backdrop-blur-xl shadow-lg shadow-emerald-950/20">
+            <span className="w-2 h-2 rounded-full bg-emerald-400 animate-pulse" />
+            <ShieldCheck className="h-4 w-4 text-emerald-400" />
+            <span>Verification: {profile.data.verificationStatus.replaceAll('_', ' ')}</span>
+          </div>
+        )}
       </div>
 
       {/* KPI Bento Cards */}
@@ -107,7 +108,6 @@ export const HospitalAnalyticsPage = () => {
       <div className="rounded-2xl border border-white/10 bg-white/[0.03] backdrop-blur-xl p-6 sm:p-8 shadow-xl space-y-5">
         <div>
           <h2 className="text-base font-semibold text-zinc-100 tracking-tight">Beds and resources</h2>
-          <p className="text-xs text-zinc-400 mt-0.5">Current numbers by department and care unit.</p>
         </div>
 
         {resourceEntries.length === 0 ? (

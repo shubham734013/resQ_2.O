@@ -47,11 +47,16 @@ const requestOut = (x: EmergencyRequestDocument & IdDoc, hosp?: HospitalSummary 
     location: x.location,
     latitude: x.latitude,
     longitude: x.longitude,
+    isForSomeoneElse: x.isForSomeoneElse ?? false,
     status: x.status,
     ambulanceId: x.ambulanceId ? String(x.ambulanceId) : undefined,
     providerId: x.ambulanceProviderId ? String(x.ambulanceProviderId) : undefined,
     driverId: x.driverId ? String(x.driverId) : undefined,
     etaMinutes: x.etaMinutes,
+    patientName: x.patientName,
+    patientPhone: x.patientPhone,
+    patientAge: x.patientAge,
+    severity: x.severity,
   };
 };
 const tripOut=(x:TripDocument&IdDoc):TripView=>({id:String(x._id),emergencyRequestId:String(x.emergencyRequestId),providerId:String(x.providerId),ambulanceId:String(x.ambulanceId),driverId:String(x.driverId),destinationHospitalId:String(x.destinationHospitalId),status:x.status,pickupOtpVerified:x.pickupOtpVerified,pickupOverrideReason:x.pickupOverrideReason,acceptedAt:x.acceptedAt,arrivedAtPickupAt:x.arrivedAtPickupAt,patientPickedUpAt:x.patientPickedUpAt,arrivedAtHospitalAt:x.arrivedAtHospitalAt,completedAt:x.completedAt,createdAt:x.createdAt,updatedAt:x.updatedAt});
@@ -164,53 +169,109 @@ export const rejectRequest = async (did: string, id: string) => {
   broadcastEvent(`emergency:${x._id}`, 'dispatch:declined', out);
   return out;
 };
-const activeTripStatuses: TripStatus[] = ['ASSIGNED', 'ACCEPTED', 'TO_PICKUP', 'AT_PICKUP', 'PATIENT_ONBOARD', 'TO_HOSPITAL', 'AT_HOSPITAL'];
+const activeTripStatuses: TripStatus[] = [
+  'DISPATCH_OFFERED',
+  'ASSIGNED',
+  'ACCEPTED',
+  'TO_PICKUP',
+  'AT_PICKUP',
+  'PICKUP_VERIFICATION',
+  'PATIENT_ONBOARD',
+  'TO_HOSPITAL',
+  'AT_HOSPITAL',
+  'HANDOVER_PENDING',
+  'HANDOVER_CONFIRMED',
+];
 export const allowedTripTransitions: { [K in TripStatus]?: TripStatus[] } = {
-  ASSIGNED: ['ACCEPTED', 'CANCELLED'],
-  ACCEPTED: ['TO_PICKUP', 'AT_PICKUP', 'CANCELLED'],
-  TO_PICKUP: ['AT_PICKUP', 'CANCELLED'],
-  AT_PICKUP: ['PATIENT_ONBOARD', 'CANCELLED'],
-  PATIENT_ONBOARD: ['TO_HOSPITAL', 'AT_HOSPITAL'],
-  TO_HOSPITAL: ['AT_HOSPITAL'],
-  AT_HOSPITAL: ['COMPLETED'],
+  DISPATCH_OFFERED: ['ACCEPTED', 'OFFER_EXPIRED', 'OFFER_REJECTED', 'CANCELLED'],
+  ASSIGNED: ['ACCEPTED', 'TO_PICKUP', 'CANCELLED', 'REASSIGNED'],
+  ACCEPTED: ['TO_PICKUP', 'AT_PICKUP', 'AMBULANCE_BREAKDOWN', 'BACKUP_REQUIRED', 'CANCELLED', 'REASSIGNED'],
+  TO_PICKUP: ['AT_PICKUP', 'AMBULANCE_BREAKDOWN', 'BACKUP_REQUIRED', 'CANCELLED', 'REASSIGNED'],
+  AT_PICKUP: ['PICKUP_VERIFICATION', 'PATIENT_ONBOARD', 'PATIENT_NOT_FOUND', 'TRANSPORT_REFUSED', 'AMBULANCE_BREAKDOWN', 'CANCELLED'],
+  PICKUP_VERIFICATION: ['PATIENT_ONBOARD', 'PATIENT_NOT_FOUND', 'TRANSPORT_REFUSED', 'CANCELLED'],
+  PATIENT_ONBOARD: ['TO_HOSPITAL', 'AT_HOSPITAL', 'HOSPITAL_DIVERSION', 'AMBULANCE_BREAKDOWN', 'BACKUP_REQUIRED'],
+  TO_HOSPITAL: ['AT_HOSPITAL', 'HOSPITAL_DIVERSION', 'AMBULANCE_BREAKDOWN', 'BACKUP_REQUIRED'],
+  AT_HOSPITAL: ['HANDOVER_PENDING', 'HANDOVER_CONFIRMED', 'COMPLETED', 'HOSPITAL_DIVERSION'],
+  HANDOVER_PENDING: ['HANDOVER_CONFIRMED', 'COMPLETED'],
+  HANDOVER_CONFIRMED: ['COMPLETED'],
   COMPLETED: [],
-  CANCELLED: []
+  OFFER_EXPIRED: [],
+  OFFER_REJECTED: [],
+  PATIENT_NOT_FOUND: [],
+  TRANSPORT_REFUSED: [],
+  AMBULANCE_BREAKDOWN: ['REASSIGNED'],
+  HOSPITAL_DIVERSION: ['TO_HOSPITAL', 'AT_HOSPITAL'],
+  BACKUP_REQUIRED: ['REASSIGNED'],
+  CANCELLED: [],
+  REASSIGNED: [],
 };
 const transition = allowedTripTransitions;
 async function driverTrip(id:string,did:string){const x=await TripModel.findOne({_id:oid(id,'trip'),driverId:oid(did,'driver')}).lean().exec();if(!x)throw new AppError('NOT_FOUND','Trip not found',404);return x;}
-async function moveTrip(did:string,id:string,next:TripStatus){
-  const current=await driverTrip(id,did);
-  if(!transition[current.status]?.includes(next))throw new AppError('INVALID_TRIP_TRANSITION','Trip transition is not allowed',409);
-  const set:Partial<TripDocument>={status:next};
-  const now=new Date();
-  if(next==='AT_PICKUP')set.arrivedAtPickupAt=now;
-  if(next==='PATIENT_ONBOARD')set.patientPickedUpAt=now;
-  if(next==='AT_HOSPITAL')set.arrivedAtHospitalAt=now;
-  if(next==='COMPLETED')set.completedAt=now;
-  const x=await TripModel.findOneAndUpdate(
-    {_id:current._id,driverId:oid(did,'driver'),status:current.status},
-    {$set:set,$push:{statusHistory:{status:next,changedAt:now,actorId:oid(did,'driver'),actorRole:'AMBULANCE_DRIVER',previousStatus:current.status}}},
-    {returnDocument: 'after'}
+async function moveTrip(
+  did: string,
+  id: string,
+  next: TripStatus,
+  options?: { reason?: string; postTripTurnover?: boolean; idempotencyKey?: string },
+) {
+  const current = await driverTrip(id, did);
+  if (options?.idempotencyKey && current.idempotencyKeys?.includes(options.idempotencyKey)) {
+    return tripOut(current);
+  }
+  if (!transition[current.status]?.includes(next)) {
+    throw new AppError('INVALID_TRIP_TRANSITION', 'Trip transition is not allowed', 409);
+  }
+  const set: Partial<TripDocument> = { status: next };
+  const now = new Date();
+  if (next === 'AT_PICKUP') set.arrivedAtPickupAt = now;
+  if (next === 'PATIENT_ONBOARD') set.patientPickedUpAt = now;
+  if (next === 'AT_HOSPITAL') set.arrivedAtHospitalAt = now;
+  if (next === 'HANDOVER_PENDING') set.handoverPendingAt = now;
+  if (next === 'HANDOVER_CONFIRMED') set.handoverConfirmedAt = now;
+  if (next === 'COMPLETED') set.completedAt = now;
+  const updateOps: Record<string, unknown> = {
+    $set: set,
+    $push: {
+      statusHistory: {
+        status: next,
+        changedAt: now,
+        actorId: oid(did, 'driver'),
+        actorRole: 'AMBULANCE_DRIVER',
+        previousStatus: current.status,
+        ...(options?.reason ? { reason: options.reason } : {}),
+      },
+    },
+  };
+  if (options?.idempotencyKey) {
+    (updateOps.$push as Record<string, unknown>).idempotencyKeys = options.idempotencyKey;
+  }
+  const x = await TripModel.findOneAndUpdate(
+    { _id: current._id, driverId: oid(did, 'driver'), status: current.status },
+    updateOps,
+    { returnDocument: 'after' },
   ).lean().exec();
-  if(!x)throw new AppError('INVALID_TRIP_TRANSITION','Trip changed before this action could be applied',409);
+  if (!x) throw new AppError('INVALID_TRIP_TRANSITION', 'Trip changed before this action could be applied', 409);
 
-  if(next==='AT_HOSPITAL'){
+  if (next === 'AT_HOSPITAL' || next === 'HANDOVER_PENDING') {
     await HospitalPatientModel.updateOne(
-      {emergencyId:x.emergencyRequestId,hospitalId:x.destinationHospitalId,coordinationStatus:{$nin:['RESOLVED','CANCELLED']}},
-      {$set:{coordinationStatus:'AT_HOSPITAL'}}
+      { emergencyId: x.emergencyRequestId, hospitalId: x.destinationHospitalId, coordinationStatus: { $nin: ['RESOLVED', 'CANCELLED'] } },
+      { $set: { coordinationStatus: 'AT_HOSPITAL' } },
     ).exec();
   }
-  if(next==='COMPLETED'){
+  if (next === 'COMPLETED') {
+    const nextAmbulanceStatus: AmbulanceStatus = options?.postTripTurnover ? 'CLEANING' : 'AVAILABLE';
     await Promise.all([
-      AmbulanceModel.updateOne({_id:x.ambulanceId,currentStatus:'BUSY'},{$set:{currentStatus:'AVAILABLE'}}).exec(),
-      AmbulanceDriverModel.updateOne({_id:x.driverId,availabilityStatus:'BUSY'},{$set:{availabilityStatus:'ONLINE',isOnDuty:true}}).exec(),
+      AmbulanceModel.updateOne(
+        { _id: x.ambulanceId, currentStatus: { $in: ['BUSY', 'ASSIGNED', 'AVAILABLE'] } },
+        { $set: { currentStatus: nextAmbulanceStatus } },
+      ).exec(),
+      AmbulanceDriverModel.updateOne({ _id: x.driverId, availabilityStatus: 'BUSY' }, { $set: { availabilityStatus: 'ONLINE', isOnDuty: true } }).exec(),
       EmergencyRequestModel.updateOne(
-        {_id:x.emergencyRequestId,status:'AMBULANCE_COORDINATION'},
-        {$set:{status:'RESOLVED'},$push:{statusHistory:{status:'RESOLVED',changedAt:now,previousStatus:'AMBULANCE_COORDINATION',actorId:x.driverId,actorRole:'AMBULANCE_DRIVER'}}}
+        { _id: x.emergencyRequestId, status: 'AMBULANCE_COORDINATION' },
+        { $set: { status: 'RESOLVED' }, $push: { statusHistory: { status: 'RESOLVED', changedAt: now, previousStatus: 'AMBULANCE_COORDINATION', actorId: x.driverId, actorRole: 'AMBULANCE_DRIVER' } } },
       ).exec(),
       HospitalPatientModel.updateOne(
-        {emergencyId:x.emergencyRequestId,hospitalId:x.destinationHospitalId,coordinationStatus:{$nin:['RESOLVED','CANCELLED']}},
-        {$set:{coordinationStatus:'RESOLVED'}}
+        { emergencyId: x.emergencyRequestId, hospitalId: x.destinationHospitalId, coordinationStatus: { $nin: ['RESOLVED', 'CANCELLED'] } },
+        { $set: { coordinationStatus: 'RESOLVED' } },
       ).exec(),
     ]);
   }
@@ -251,30 +312,72 @@ async function moveTrip(did:string,id:string,next:TripStatus){
   }
   const out = tripOut(x);
   broadcastEvent(`emergency:${x.emergencyRequestId}`, 'tracking:status', out);
+  broadcastEvent(`emergency:${x.emergencyRequestId}`, 'trip:updated', out);
   broadcastEvent(`trip:${x._id}`, 'tracking:status', out);
+  broadcastEvent(`trip:${x._id}`, 'trip:updated', out);
   broadcastEvent(`hospital:${x.destinationHospitalId}`, 'hospital:incoming-patient', out);
+  broadcastEvent(`driver:${x.driverId}`, 'trip:updated', out);
+  broadcastEvent('admin:fleet', 'trip:updated', out);
   broadcastEvent('operations', 'tracking:status', out);
   return out;
 };
 export const listDriverTrips=async(did:string,q:TripQuery)=>{await operationalDriver(did);const f:QueryFilter<TripDocument>={driverId:oid(did,'driver')};if(q.status)f.status=q.status;if(q.ambulance)f.ambulanceId=oid(q.ambulance,'ambulance');if(q.from||q.to)f.createdAt={...(q.from?{$gte:q.from}:{}),...(q.to?{$lte:q.to}:{})};const [items,total]=await Promise.all([TripModel.find(f).sort({createdAt:q.sortOrder==='asc'?1:-1}).skip((q.page-1)*q.limit).limit(q.limit).lean().exec(),TripModel.countDocuments(f).exec()]);return page(items.map(tripOut),total,q);};
-export const getDriverTrip=async(did:string,id:string)=>tripOut(await driverTrip(id,did));
+export const getDriverTrip=async(did:string,id:string)=>{
+  const trip=await driverTrip(id,did);
+  const emergency=await EmergencyRequestModel.findById(trip.emergencyRequestId).lean().exec();
+  if(!emergency)throw new AppError('NOT_FOUND','Trip request not found',404);
+  const [hospital,ambulance]=await Promise.all([
+    HospitalModel.findById(emergency.hospitalId).select('name latitude longitude location').lean().exec(),
+    AmbulanceModel.findById(trip.ambulanceId).select('vehicleNumber registrationNumber ambulanceType').lean().exec(),
+  ]);
+  return {
+    ...tripOut(trip),
+    request:requestOut(emergency,hospital),
+    ambulance:ambulance?{
+      id:String(ambulance._id),
+      vehicleNumber:ambulance.vehicleNumber,
+      registrationNumber:ambulance.registrationNumber,
+      ambulanceType:ambulance.ambulanceType,
+    }:null,
+  };
+};
 export const arrivedPickup=async(did:string,id:string)=>moveTrip(did,id,'AT_PICKUP');
 export const patientPickedUp = async (did: string, id: string, payload?: { otp?: string; overrideReason?: string }) => {
   const current = await driverTrip(id, did);
   if (current.status === 'TO_HOSPITAL') return tripOut(current);
+  if (!['AT_PICKUP', 'PICKUP_VERIFICATION', 'PATIENT_ONBOARD'].includes(current.status)) {
+    throw new AppError('INVALID_TRIP_TRANSITION', `Cannot verify pickup while trip is in ${current.status}.`, 409);
+  }
 
   const expectedOtp = current.pickupOtp;
-  const providedOtp = payload?.otp?.trim();
-  const overrideReason = payload?.overrideReason?.trim();
+  const providedOtp = typeof payload?.otp === 'string' ? payload.otp.trim() : undefined;
+  const overrideReason = typeof payload?.overrideReason === 'string' ? payload.overrideReason.trim() : undefined;
 
   let reason: string | undefined = undefined;
 
   if (providedOtp) {
+    if (current.pickupOtpExpiresAt && current.pickupOtpExpiresAt.getTime() <= Date.now()) {
+      throw new AppError('PICKUP_OTP_EXPIRED', 'The pickup OTP has expired. Use an authorized emergency override with a reason.', 400);
+    }
+    if ((current.pickupOtpAttempts ?? 0) >= 5) {
+      throw new AppError('PICKUP_OTP_LOCKED', 'Maximum OTP attempts exceeded. Use an authorized emergency override with a reason.', 429);
+    }
     if (expectedOtp && providedOtp !== expectedOtp) {
+      await TripModel.updateOne({ _id: current._id }, { $inc: { pickupOtpAttempts: 1 } }).exec();
       throw new AppError('INVALID_PICKUP_OTP', 'The provided 6-digit pickup verification code is incorrect.', 400);
     }
   } else if (overrideReason) {
+    if (overrideReason.length < 4) {
+      throw new AppError('INVALID_OVERRIDE_REASON', 'Emergency override reason must be at least 4 characters.', 400);
+    }
     reason = overrideReason;
+    broadcastEvent('admin:fleet', 'trip:otp-override', {
+      tripId: String(current._id),
+      emergencyRequestId: String(current.emergencyRequestId),
+      driverId: did,
+      reason: overrideReason,
+      timestamp: new Date().toISOString(),
+    });
   } else {
     if (!current.pickupOtpVerified && expectedOtp) {
       throw new AppError('PICKUP_VERIFICATION_REQUIRED', 'Patient pickup OTP or an authorized emergency override reason is required.', 400);
@@ -300,9 +403,119 @@ export const patientPickedUp = async (did: string, id: string, payload?: { otp?:
   await moveTrip(did, id, 'PATIENT_ONBOARD');
   return moveTrip(did, id, 'TO_HOSPITAL');
 };
-export const arrivedHospital=async(did:string,id:string)=>moveTrip(did,id,'AT_HOSPITAL');
-export const completeTrip=async(did:string,id:string)=>moveTrip(did,id,'COMPLETED');
-export const cancelTrip=async(did:string,id:string)=>moveTrip(did,id,'CANCELLED');
+export const arrivedHospital = async (did: string, id: string) => moveTrip(did, id, 'AT_HOSPITAL');
+export const completeTrip = async (did: string, id: string, opts?: { postTripTurnover?: boolean; idempotencyKey?: string }) =>
+  moveTrip(did, id, 'COMPLETED', opts);
+export const cancelTrip = async (did: string, id: string) => moveTrip(did, id, 'CANCELLED');
+export const handleTripException = async (
+  did: string,
+  id: string,
+  input: {
+    outcome: 'PATIENT_NOT_FOUND' | 'TRANSPORT_REFUSED' | 'AMBULANCE_BREAKDOWN' | 'HOSPITAL_DIVERSION' | 'BACKUP_REQUIRED' | 'CANCELLED';
+    reason: string;
+    diversionHospitalId?: string;
+    idempotencyKey?: string;
+  },
+) => {
+  const current = await driverTrip(id, did);
+  if (input.idempotencyKey && current.idempotencyKeys?.includes(input.idempotencyKey)) {
+    return tripOut(current);
+  }
+  const now = new Date();
+  if (input.outcome === 'HOSPITAL_DIVERSION') {
+    if (!input.diversionHospitalId) {
+      throw new AppError('DIVERSION_HOSPITAL_REQUIRED', 'Target diversion hospital is required.', 400);
+    }
+    const targetHospital = await HospitalModel.findOne({
+      _id: oid(input.diversionHospitalId, 'hospital'),
+      accountStatus: 'ACTIVE',
+      verificationStatus: 'VERIFIED',
+    }).lean().exec();
+    if (!targetHospital) {
+      throw new AppError('HOSPITAL_NOT_ELIGIBLE', 'Selected diversion hospital is not active and verified.', 409);
+    }
+    const updated = await TripModel.findOneAndUpdate(
+      { _id: current._id, driverId: oid(did, 'driver') },
+      {
+        $set: {
+          divertedFromHospitalId: current.destinationHospitalId,
+          destinationHospitalId: targetHospital._id,
+          status: 'TO_HOSPITAL',
+        },
+        $push: {
+          statusHistory: {
+            status: 'HOSPITAL_DIVERSION',
+            changedAt: now,
+            actorId: oid(did, 'driver'),
+            actorRole: 'AMBULANCE_DRIVER',
+            previousStatus: current.status,
+            reason: input.reason,
+          },
+          ...(input.idempotencyKey ? { idempotencyKeys: input.idempotencyKey } : {}),
+        },
+      },
+      { returnDocument: 'after' },
+    ).lean().exec();
+    if (!updated) throw new AppError('NOT_FOUND', 'Trip not found', 404);
+    await EmergencyRequestModel.updateOne(
+      { _id: updated.emergencyRequestId },
+      { $set: { hospitalId: targetHospital._id } },
+    ).exec();
+    const out = tripOut(updated);
+    broadcastEvent(`trip:${updated._id}`, 'trip:updated', out);
+    broadcastEvent(`emergency:${updated.emergencyRequestId}`, 'trip:updated', out);
+    broadcastEvent(`hospital:${targetHospital._id}`, 'hospital:incoming-patient', out);
+    broadcastEvent('admin:fleet', 'trip:updated', out);
+    return out;
+  }
+
+  const out = await moveTrip(did, id, input.outcome, { reason: input.reason, idempotencyKey: input.idempotencyKey });
+  if (['AMBULANCE_BREAKDOWN', 'BACKUP_REQUIRED'].includes(input.outcome)) {
+    await Promise.all([
+      AmbulanceModel.updateOne(
+        { _id: current.ambulanceId },
+        { $set: { currentStatus: input.outcome === 'AMBULANCE_BREAKDOWN' ? 'MAINTENANCE' : 'AVAILABLE' } },
+      ).exec(),
+      AmbulanceDriverModel.updateOne(
+        { _id: current.driverId },
+        { $set: { availabilityStatus: input.outcome === 'AMBULANCE_BREAKDOWN' ? 'UNAVAILABLE' : 'ONLINE' } },
+      ).exec(),
+      EmergencyRequestModel.updateOne(
+        { _id: current.emergencyRequestId, status: 'AMBULANCE_COORDINATION' },
+        { $unset: { ambulanceId: 1, ambulanceProviderId: 1, driverId: 1, etaMinutes: 1 } },
+      ).exec(),
+    ]);
+    const job = await DispatchJobModel.findOne({ emergencyRequestId: current.emergencyRequestId }).lean().exec();
+    if (job) {
+      await DispatchJobModel.updateOne(
+        { _id: job._id },
+        {
+          $set: { status: 'PENDING', generation: job.generation + 1, nextAttemptAt: now },
+          $unset: { acceptedTripId: 1, currentAttemptId: 1, currentProviderId: 1, currentAmbulanceId: 1, currentDriverId: 1, deadlineAt: 1 },
+          $push: {
+            events: {
+              event: `TRIP_${input.outcome}_REDISPATCH_QUEUED`,
+              at: now,
+              actorId: oid(did, 'driver'),
+              actorRole: 'AMBULANCE_DRIVER',
+              reason: input.reason,
+            },
+          },
+        },
+      ).exec();
+    }
+  } else if (['PATIENT_NOT_FOUND', 'TRANSPORT_REFUSED'].includes(input.outcome)) {
+    await Promise.all([
+      AmbulanceModel.updateOne({ _id: current.ambulanceId, currentStatus: 'BUSY' }, { $set: { currentStatus: 'AVAILABLE' } }).exec(),
+      AmbulanceDriverModel.updateOne({ _id: current.driverId, availabilityStatus: 'BUSY' }, { $set: { availabilityStatus: 'ONLINE', isOnDuty: true } }).exec(),
+      EmergencyRequestModel.updateOne(
+        { _id: current.emergencyRequestId, status: 'AMBULANCE_COORDINATION' },
+        { $set: { status: 'CANCELLED' } },
+      ).exec(),
+    ]);
+  }
+  return out;
+};
 export const listProviderTrips=async(pid:string,q:TripQuery)=>{await operationalProvider(pid);const f:QueryFilter<TripDocument>={providerId:oid(pid,'provider')};if(q.status)f.status=q.status;if(q.ambulance)f.ambulanceId=oid(q.ambulance,'ambulance');if(q.driver)f.driverId=oid(q.driver,'driver');if(q.from||q.to)f.createdAt={...(q.from?{$gte:q.from}:{}),...(q.to?{$lte:q.to}:{})};const [items,total]=await Promise.all([TripModel.find(f).sort({createdAt:q.sortOrder==='asc'?1:-1}).skip((q.page-1)*q.limit).limit(q.limit).lean().exec(),TripModel.countDocuments(f).exec()]);return page(items.map(tripOut),total,q);};
 export const getProviderTrip=async(pid:string,id:string)=>{await operationalProvider(pid);const x=await TripModel.findOne({_id:oid(id,'trip'),providerId:oid(pid,'provider')}).lean().exec();if(!x)throw new AppError('NOT_FOUND','Trip not found',404);return tripOut(x);};
 export const getDriverProfile=async(id:string)=>driverOut(await operationalDriver(id));

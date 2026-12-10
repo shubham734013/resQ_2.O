@@ -8,7 +8,7 @@ import { TripModel } from '../models/Trip.js';
 import { AppError } from '../utils/AppError.js';
 import { canAccessTrackingSnapshot } from './trackingAuthorization.js';
 
-type RoomRequest = { type: 'emergency' | 'trip' | 'hospital-operations' | 'user'; id: string };
+type RoomRequest = { type: 'emergency' | 'trip' | 'hospital-operations' | 'user' | 'driver' | 'admin-fleet'; id: string };
 type Envelope = { channel: string; event: string; data: unknown; timestamp: string };
 let io: Server | null = null;
 
@@ -26,28 +26,39 @@ const validId = (id: string) => /^[a-f0-9]{24}$/i.test(id) && Types.ObjectId.isV
 const roomFor = (request: RoomRequest) => {
   if (request.type === 'hospital-operations') return `hospital-operations:${request.id}`;
   if (request.type === 'user') return `user:${request.id}`;
+  if (request.type === 'driver') return `driver:${request.id}`;
+  if (request.type === 'admin-fleet') return 'admin:fleet';
   return `${request.type}:${request.id}`;
 };
 
 const canAccessTrip = async (identity: AuthenticatedIdentity, tripId: Types.ObjectId): Promise<boolean> => {
   if (identity.role === 'ADMIN') return true;
+  if (identity.staffMemberId && !identity.permissions?.includes('patient:read')) return false;
   const trip = await TripModel.findById(tripId).select('driverId providerId destinationHospitalId emergencyRequestId status').lean().exec();
   if (!trip || ['COMPLETED', 'CANCELLED'].includes(trip.status)) return false;
   const emergency = await EmergencyRequestModel.findById(trip.emergencyRequestId).select('userId hospitalId ambulanceProviderId').lean().exec();
   return Boolean(emergency && canAccessTrackingSnapshot(identity, emergency, trip));
 };
 const canAccessEmergency = async (identity: AuthenticatedIdentity, id: Types.ObjectId): Promise<boolean> => {
+  if (identity.staffMemberId && !identity.permissions?.includes('patient:read')) return false;
   const emergency = await EmergencyRequestModel.findById(id).select('userId hospitalId ambulanceProviderId').lean().exec();
   if (!emergency) return false;
   const trip = await TripModel.findOne({ emergencyRequestId: id }).sort({ createdAt: -1 }).select('driverId providerId destinationHospitalId status').lean().exec();
   return canAccessTrackingSnapshot(identity, emergency, trip);
 };
 const authorized = async (identity: AuthenticatedIdentity, request: RoomRequest): Promise<boolean> => {
+  if (request.type === 'admin-fleet') return identity.role === 'ADMIN';
   if (!validId(request.id)) return false;
   if (request.type === 'emergency') return canAccessEmergency(identity, new Types.ObjectId(request.id));
   if (request.type === 'trip') return canAccessTrip(identity, new Types.ObjectId(request.id));
-  if (request.type === 'hospital-operations') return identity.role === 'ADMIN' || (identity.role === 'HOSPITAL' && identity.id === request.id);
+  if (request.type === 'hospital-operations') {
+    return identity.role === 'ADMIN'
+      || (identity.role === 'HOSPITAL'
+        && identity.id === request.id
+        && (!identity.staffMemberId || identity.staffRole === 'HOSPITAL_ADMIN'));
+  }
   if (request.type === 'user') return identity.role === 'ADMIN' || (identity.role === 'USER' && identity.id === request.id);
+  if (request.type === 'driver') return identity.role === 'ADMIN' || (identity.role === 'AMBULANCE_DRIVER' && identity.id === request.id);
   return false;
 };
 
@@ -76,12 +87,20 @@ export const initializeTrackingSockets = (httpServer: HttpServer): (() => Promis
     } catch { next(new Error('UNAUTHORIZED')); }
   });
   io.on('connection', (socket) => {
+    const connectedIdentity = socket.data.identity as AuthenticatedIdentity | undefined;
+    if (connectedIdentity?.staffMemberId && validId(connectedIdentity.staffMemberId)) {
+      void socket.join(`hospital-staff-control:${connectedIdentity.staffMemberId}`);
+    } else if (connectedIdentity?.role === 'AMBULANCE_DRIVER' && validId(connectedIdentity.id)) {
+      void socket.join(`driver:${connectedIdentity.id}`);
+    } else if (connectedIdentity?.role === 'ADMIN') {
+      void socket.join('admin:fleet');
+    }
     socket.emit('tracking:connected', { connectedAt: new Date().toISOString() });
     socket.on('tracking:subscribe', (raw: unknown, ack?: (result: { ok: boolean; room?: string; error?: string }) => void) => {
       void (async () => {
         if (!raw || typeof raw !== 'object') { ack?.({ ok: false, error: 'INVALID_SUBSCRIPTION' }); return; }
         const candidate = raw as Partial<RoomRequest>;
-        if (!['emergency', 'trip', 'hospital-operations', 'user'].includes(String(candidate.type)) || typeof candidate.id !== 'string') { ack?.({ ok: false, error: 'INVALID_SUBSCRIPTION' }); return; }
+        if (!['emergency', 'trip', 'hospital-operations', 'user', 'driver', 'admin-fleet'].includes(String(candidate.type)) || typeof candidate.id !== 'string') { ack?.({ ok: false, error: 'INVALID_SUBSCRIPTION' }); return; }
         const request: RoomRequest = { type: candidate.type as RoomRequest['type'], id: candidate.id };
         const identity = socket.data.identity as AuthenticatedIdentity;
         if (!(await authorized(identity, request))) { ack?.({ ok: false, error: 'FORBIDDEN' }); return; }
@@ -118,7 +137,7 @@ export const initializeTrackingSockets = (httpServer: HttpServer): (() => Promis
       void (async () => {
         if (!raw || typeof raw !== 'object') { ack?.({ ok: false }); return; }
         const request = raw as Partial<RoomRequest>;
-        if (!['emergency', 'trip', 'hospital-operations', 'user'].includes(String(request.type)) || typeof request.id !== 'string' || !validId(request.id)) { ack?.({ ok: false }); return; }
+        if (!['emergency', 'trip', 'hospital-operations', 'user', 'driver', 'admin-fleet'].includes(String(request.type)) || typeof request.id !== 'string' || (request.type !== 'admin-fleet' && !validId(request.id))) { ack?.({ ok: false }); return; }
         await socket.leave(roomFor(request as RoomRequest));
         ack?.({ ok: true });
       })().catch(() => ack?.({ ok: false }));
@@ -134,6 +153,8 @@ export const publishSocketEvent = (channel: string, event: string, envelope: Env
   else if (/^trip:[a-f0-9]{24}$/i.test(channel)) room = channel;
   else if (/^hospital:[a-f0-9]{24}$/i.test(channel)) room = channel.replace(/^hospital:/, 'hospital-operations:');
   else if (/^user:[a-f0-9]{24}$/i.test(channel)) room = channel;
+  else if (/^driver:[a-f0-9]{24}$/i.test(channel)) room = channel;
+  else if (channel === 'admin:fleet') room = 'admin:fleet';
   if (room) {
     const raw = envelope.data && typeof envelope.data === 'object' ? envelope.data as Record<string, unknown> : {};
     let data: unknown = envelope.data;
@@ -149,6 +170,7 @@ export const publishSocketEvent = (channel: string, event: string, envelope: Env
         completedAt: raw.completedAt,
         updatedAt: raw.updatedAt,
       };
+
     } else if (event === 'dispatch:accepted' || event === 'hospital:incoming-patient') {
       data = {
         tripId: typeof raw.tripId === 'string' ? raw.tripId : typeof raw.id === 'string' ? raw.id : undefined,
@@ -168,4 +190,9 @@ export const publishSocketEvent = (channel: string, event: string, envelope: Env
       void io.in(room).socketsLeave(room);
     }
   }
+};
+
+export const disconnectHospitalStaffSockets = (staffMemberId: string): void => {
+  if (!io || !validId(staffMemberId)) return;
+  void io.in(`hospital-staff-control:${staffMemberId}`).disconnectSockets(true);
 };

@@ -29,17 +29,18 @@ const envSchema = z.object({
   MICROSOFT_AUTHORITY: z.string().url().optional(),
   MICROSOFT_CLIENT_SECRET: z.string().min(1).optional(),
   MICROSOFT_REDIRECT_URI: z.string().optional(),
-  // Prefer dedicated server-side keys; retain the legacy key as a migration fallback.
-  GOOGLE_GEOCODING_API_KEY: z.string().trim().optional(),
-  GOOGLE_ROUTES_API_KEY: z.string().trim().optional(),
-  GOOGLE_PLACES_API_KEY: z.string().trim().optional(),
-  GOOGLE_MAPS_SERVER_API_KEY: z.string().trim().optional(),
-  // Public base URL of the frontend, used to build password-reset links.
+  // TomTom Routing, Search, and map tile server key.
+  TOMTOM_API_KEY: z.string().trim().optional(),
+  // Public base URL of the frontend, used to build password-reset and staff access links.
   APP_BASE_URL: z.string().url().default('http://localhost:5173'),
-  // Transactional email (Resend) configuration for password recovery.
-  // Delivery is enabled only when RESEND_API_KEY and MAIL_FROM are both set.
-  RESEND_API_KEY: z.string().trim().optional(),
+  // Transactional email (Brevo REST API) configuration for password recovery OTPs.
+  // Delivery is enabled when BREVO_API_KEY and MAIL_FROM are both set.
+  BREVO_API_KEY: z.string().trim().optional(),
   MAIL_FROM: z.string().trim().optional(),
+  MAIL_FROM_NAME: z.string().trim().default('ResQ'),
+  // Optional dedicated HMAC secret for keyed OTP hashing (falls back to JWT_SECRET).
+  OTP_HASH_SECRET: z.string().trim().optional(),
+  RESEND_API_KEY: z.string().trim().optional(),
 }).transform((data) => {
   const mergedCors = (data.CORS_ORIGINS || data.CORS_ORIGIN || '').trim();
   const effectiveCors = mergedCors || (data.NODE_ENV !== 'production' ? 'http://localhost:5173,http://127.0.0.1:5173,http://localhost:4173,http://127.0.0.1:4173' : '');
@@ -67,6 +68,13 @@ const validatedSchema = envSchema.superRefine((value, ctx) => {
       code: z.ZodIssueCode.custom,
       path: ['CORS_ORIGINS'],
       message: 'CORS_ORIGINS (or CORS_ORIGIN) is required in production',
+    });
+  }
+  if (value.NODE_ENV === 'production' && new URL(value.APP_BASE_URL).protocol !== 'https:') {
+    ctx.addIssue({
+      code: z.ZodIssueCode.custom,
+      path: ['APP_BASE_URL'],
+      message: 'APP_BASE_URL must use HTTPS in production',
     });
   }
 });

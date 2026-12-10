@@ -1,5 +1,5 @@
 import { Navigation, Clock, Building2, ShieldCheck, Flame, MapPin, ArrowRight } from 'lucide-react';
-import { useNavigate } from 'react-router-dom';
+import { Link } from 'react-router-dom';
 import type { Facility } from '../../types/facility';
 import { ROUTES } from '../../routes/routePaths';
 
@@ -16,22 +16,12 @@ export const FacilityCard = ({
   onSelect,
   className = '',
 }: FacilityCardProps) => {
-  const navigate = useNavigate();
-
   return (
-    <article
+    <Link
+      to={ROUTES.USER.HOSPITAL_DETAIL(facility.id)}
       onClick={() => onSelect(facility)}
-      onKeyDown={(e) => {
-        if (e.key === 'Enter' || e.key === ' ') {
-          e.preventDefault();
-          onSelect(facility);
-        }
-      }}
-      tabIndex={0}
-      role="button"
-      aria-pressed={isSelected}
       aria-label={`${facility.name}, ${facility.type}, ${facility.distance} away`}
-      className={`group relative rounded-2xl p-6 transition-all duration-300 text-left cursor-pointer select-none space-y-4 shadow-xl outline-none ${
+      className={`group relative block rounded-2xl p-6 text-left transition-all duration-300 cursor-pointer select-none space-y-4 shadow-xl outline-none focus-visible:ring-2 focus-visible:ring-rose-500 ${
         isSelected
           ? 'bg-rose-500/[0.08] backdrop-blur-xl border border-rose-500/40 ring-1 ring-rose-500/30 shadow-2xl shadow-rose-950/40'
           : 'bg-white/[0.03] backdrop-blur-xl border border-white/10 hover:border-white/20 hover:bg-white/[0.05]'
@@ -118,19 +108,11 @@ export const FacilityCard = ({
           <span className="truncate">{facility.address}</span>
         </div>
 
-        <button
-          type="button"
-          onClick={(e) => {
-            e.stopPropagation();
-            navigate(ROUTES.USER.HOSPITAL_DETAIL(facility.id));
-          }}
-          aria-label={`View all details for ${facility.name}`}
-          className="text-rose-400 hover:text-rose-300 text-sm font-medium tracking-wide flex items-center gap-1.5 transition-colors cursor-pointer shrink-0 ml-2"
-        >
+        <span className="text-rose-400 group-hover:text-rose-300 text-sm font-medium tracking-wide flex items-center gap-1.5 transition-colors shrink-0 ml-2">
           <span>View hospital</span>
           <ArrowRight className="w-3.5 h-3.5 transition-transform group-hover:translate-x-0.5" aria-hidden="true" />
-        </button>
+        </span>
       </div>
-    </article>
+    </Link>
   );
 };

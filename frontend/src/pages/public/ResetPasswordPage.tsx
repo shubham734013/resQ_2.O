@@ -1,12 +1,15 @@
 import { Lock, ArrowLeft, CheckCircle2, Eye, EyeOff, Shield } from 'lucide-react';
 import { useState } from 'react';
-import { Link, useNavigate, useSearchParams } from 'react-router-dom';
+import { Link, useLocation, useNavigate, useSearchParams } from 'react-router-dom';
 import { ROUTES } from '../../routes/routePaths';
 import { authApi, AuthApiError } from '../../services/authApi';
 
 export const ResetPasswordPage = () => {
   const [searchParams] = useSearchParams();
+  const location = useLocation();
+  const locationState = (location.state as { resetSessionToken?: string } | null) ?? null;
   const token = searchParams.get('token') ?? '';
+  const resetSessionToken = locationState?.resetSessionToken ?? '';
   const [password, setPassword] = useState('');
   const [confirmPassword, setConfirmPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
@@ -19,8 +22,8 @@ export const ResetPasswordPage = () => {
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setError('');
-    if (!token) {
-      setError('This reset link is missing a safety code. Please ask for a new link.');
+    if (!token && !resetSessionToken) {
+      setError('This reset session is missing or expired. Please request a new verification code.');
       return;
     }
     if (password.length < 8) {
@@ -33,7 +36,9 @@ export const ResetPasswordPage = () => {
     }
     setSubmitting(true);
     try {
-      await authApi.resetPassword({ token, password });
+      await authApi.resetPassword(
+        resetSessionToken ? { resetSessionToken, password } : { token, password },
+      );
       setSuccess(true);
     } catch (err) {
       if (err instanceof AuthApiError && err.code === 'INVALID_RESET_TOKEN') {

@@ -33,9 +33,6 @@ export const SituationSelector = ({
           </h1>
 
           {/* Description: High-readability subtext */}
-          <p className="text-zinc-400 text-sm leading-relaxed max-w-xl font-normal">
-            Choose what is wrong so ResQ can look for trusted hospitals that offer the right care and are taking emergency patients.
-          </p>
         </div>
 
         {/* ─── 3. SPACIOUS SITUATION SELECTION CARDS ────────────────────── */}
@@ -56,13 +53,13 @@ export const SituationSelector = ({
       </div>
 
       {/* ─── 4. BOTTOM STEP TRIGGER ─────────────────────────────────────── */}
-      <div className="pt-6 sticky bottom-0 bg-[#070709]/85 backdrop-blur-xl py-4 border-t border-white/10 -mx-4 px-4 sm:mx-0 sm:px-0 z-20">
+      <div className="pt-4 sticky bottom-0 bg-[#070709]/95 backdrop-blur-xl pb-[calc(1rem+env(safe-area-inset-bottom))] border-t border-white/10 -mx-4 px-4 sm:mx-0 sm:px-0 z-20">
         <button
           type="button"
           disabled={!selectedSituation}
           onClick={onContinue}
           aria-label="Continue to confirm your place"
-          className={`group relative overflow-hidden w-full flex items-center justify-center gap-2.5 rounded-xl py-3.5 px-6 text-sm font-semibold text-white transition-all duration-300 shadow-xl cursor-pointer ${
+          className={`group relative overflow-hidden w-full min-h-12 flex items-center justify-center gap-2.5 rounded-xl py-3.5 px-4 sm:px-6 text-sm font-semibold text-white transition-all duration-300 shadow-xl cursor-pointer ${
             selectedSituation
               ? 'bg-gradient-to-r from-rose-600 via-rose-500 to-rose-600 shadow-rose-950/60 hover:scale-[1.01] active:scale-[0.99] border border-rose-400/30'
               : 'bg-white/[0.04] text-zinc-500 border border-white/10 cursor-not-allowed opacity-50'
