@@ -7,6 +7,15 @@ const LazyHospitalPortal = lazy(() => import('./HospitalPortal'));
 const LazyDriverPortal = lazy(() => import('./DriverPortal'));
 const LazyAdminPortal = lazy(() => import('./AdminPortal'));
 const LazyPublicPortal = lazy(() => import('./PublicPortal'));
+const LazyAdminLoginPage = lazy(() =>
+  import('../pages/admin/AdminLoginPage').then((m) => ({ default: m.AdminLoginPage })),
+);
+const LazyHospitalStaffAccessPage = lazy(() =>
+  import('../pages/public/HospitalStaffAccessPage').then((m) => ({ default: m.HospitalStaffAccessPage })),
+);
+const LazyRegistrationPage = lazy(() =>
+  import('../pages/RegistrationPage').then((m) => ({ default: m.RegistrationPage })),
+);
 
 const RouteFallback = () => (
   <div
@@ -186,6 +195,10 @@ export const AppRouter = () => {
     <Suspense fallback={<RouteFallback />}>
       <RouteMetaManager />
       <Routes>
+        <Route path="/admin/login" element={<LazyAdminLoginPage />} />
+        <Route path="/hospital/staff/access" element={<LazyHospitalStaffAccessPage />} />
+        <Route path="/hospital/register" element={<LazyRegistrationPage kind="hospital" />} />
+        <Route path="/driver/register" element={<LazyRegistrationPage kind="ambulance-driver" />} />
         <Route path="/user/*" element={<UserComp />} />
         <Route path="/hospital/*" element={<HospitalComp />} />
         <Route path="/driver/*" element={<DriverComp />} />

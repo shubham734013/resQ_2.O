@@ -168,7 +168,7 @@ export const AdminLayout = () => {
     try {
       await logout();
     } finally {
-      navigate(ROUTES.PUBLIC.LOGIN, { replace: true });
+      navigate(ROUTES.PUBLIC.ADMIN_LOGIN, { replace: true });
     }
   };
 

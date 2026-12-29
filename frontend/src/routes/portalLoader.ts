@@ -6,7 +6,14 @@ export const preloadedPortals: Partial<Record<PortalKey, ComponentType>> = {};
 
 export const preloadInitialPortal = async (pathname: string): Promise<void> => {
   try {
-    if (pathname.startsWith('/user')) {
+    if (
+      pathname === '/admin/login' ||
+      pathname === '/hospital/staff/access' ||
+      pathname === '/hospital/register' ||
+      pathname === '/driver/register'
+    ) {
+      preloadedPortals.public = (await import('./PublicPortal')).default;
+    } else if (pathname.startsWith('/user')) {
       preloadedPortals.user = (await import('./UserPortal')).default;
     } else if (pathname.startsWith('/hospital')) {
       preloadedPortals.hospital = (await import('./HospitalPortal')).default;

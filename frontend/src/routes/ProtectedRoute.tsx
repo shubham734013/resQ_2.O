@@ -27,7 +27,10 @@ export const RequireAuth = () => {
 
   if (isLoading) return <AuthLoading />;
   if (!isAuthenticated) {
-    return <Navigate to={ROUTES.PUBLIC.LOGIN} replace state={{ from: location.pathname + location.search }} />;
+    const loginPath = location.pathname.startsWith('/admin')
+      ? ROUTES.PUBLIC.ADMIN_LOGIN
+      : ROUTES.PUBLIC.LOGIN;
+    return <Navigate to={loginPath} replace state={{ from: location.pathname + location.search }} />;
   }
 
   return <Outlet />;
