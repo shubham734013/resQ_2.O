@@ -8,7 +8,7 @@ process.env.RESQ_ADMIN_EMAIL = process.env.RESQ_ADMIN_EMAIL ?? 'admin@example.co
 process.env.RESQ_ADMIN_PASSWORD = process.env.RESQ_ADMIN_PASSWORD ?? 'UnitTestAdminPassword123!';
 
 const [
-  { userRegistrationSchema, hospitalRegistrationSchema, ambulanceProviderRegistrationSchema, ambulanceDriverRegistrationSchema, loginSchema, socialAuthSchema },
+  { userRegistrationSchema, userProfileUpdateSchema, hospitalRegistrationSchema, ambulanceProviderRegistrationSchema, ambulanceDriverRegistrationSchema, loginSchema, socialAuthSchema },
   { authorizeRole },
   { verifySocialCredential, setSocialCredentialVerifierForTest, resetSocialCredentialVerifierForTest },
   { errorHandler },
@@ -37,6 +37,12 @@ describe('authentication validation', () => {
   it('normalizes user registration email', () => {
     const result = userRegistrationSchema.parse(validBase);
     assert.equal(result.email, 'test@example.com');
+  });
+
+  it('accepts null profile coordinates to clear a saved map location', () => {
+    const result = userProfileUpdateSchema.parse({ latitude: null, longitude: null });
+    assert.equal(result.latitude, undefined);
+    assert.equal(result.longitude, undefined);
   });
 
   it('validates hospital registration fields', () => {
@@ -127,8 +133,8 @@ describe('authentication validation', () => {
   });
 });
 
-describe('role-based access control across all 5 roles', () => {
-  const roles = ['USER', 'HOSPITAL', 'AMBULANCE_PROVIDER', 'AMBULANCE_DRIVER', 'ADMIN'] as const;
+describe('role-based access control across all 4 roles', () => {
+  const roles = ['USER', 'HOSPITAL', 'AMBULANCE_DRIVER', 'ADMIN'] as const;
 
   for (const role of roles) {
     it(`allows access for dedicated role ${role}`, () => {
@@ -212,9 +218,10 @@ describe('social authentication validation', () => {
     assert.throws(() => socialAuthSchema.parse({ credential: 'too-short' }));
   });
 
-  it('allows ambulance provider roleHint', () => {
-    const parsed = socialAuthSchema.parse({ credential: 'mock-microsoft-id-token-sufficient-length', roleHint: 'AMBULANCE_PROVIDER' });
-    assert.equal(parsed.roleHint, 'AMBULANCE_PROVIDER');
+  it('rejects deprecated ambulance provider roleHint', () => {
+    assert.throws(() =>
+      socialAuthSchema.parse({ credential: 'mock-microsoft-id-token-sufficient-length', roleHint: 'AMBULANCE_PROVIDER' }),
+    );
   });
 });
 

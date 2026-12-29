@@ -17,6 +17,7 @@ const {
   isDispatchOfferAcceptable,
   rankDispatchCandidates,
 } = await import('./services/dispatchService.js');
+const { dispatchManualAssignSchema } = await import('./schemas/dispatch.js');
 type DispatchCandidate = import('./services/dispatchService.js').DispatchCandidate;
 
 const candidate = (source: 'DRIVING' | 'STRAIGHT_LINE_FALLBACK', distance: number, eta?: number): DispatchCandidate => ({
@@ -50,9 +51,12 @@ test('driving ETA ranks ahead of straight-line fallback and route ETA ranks rout
 
 test('driver location freshness rejects stale and implausibly future-dated telemetry', () => {
   const now = new Date('2026-10-10T10:00:00.000Z');
+  const allowedFreshness = process.env.NODE_ENV === 'production'
+    ? DISPATCH_LOCATION_FRESHNESS_MS
+    : Math.max(DISPATCH_LOCATION_FRESHNESS_MS, 900_000);
   assert.equal(isDispatchLocationFresh(new Date(now.getTime() - Math.floor(DISPATCH_LOCATION_FRESHNESS_MS / 2)), now), true);
-  assert.equal(isDispatchLocationFresh(new Date(now.getTime() - DISPATCH_LOCATION_FRESHNESS_MS - 1), now), false);
-  assert.equal(isDispatchLocationFresh(new Date(now.getTime() + 10_000), now), false);
+  assert.equal(isDispatchLocationFresh(new Date(now.getTime() - allowedFreshness - 1), now), false);
+  assert.equal(isDispatchLocationFresh(new Date(now.getTime() + 5_001), now), false);
   assert.equal(isDispatchLocationFresh(undefined, now), false);
 });
 
@@ -61,5 +65,15 @@ test('only an active, unexpired server offer is acceptable', () => {
   assert.equal(isDispatchOfferAcceptable('OFFERED', new Date(now.getTime() + 1000), now), true);
   assert.equal(isDispatchOfferAcceptable('OFFERED', new Date(now.getTime() - 1), now), false);
   assert.equal(isDispatchOfferAcceptable('ACCEPTED', new Date(now.getTime() + 1000), now), false);
-  assert.equal(DISPATCH_OFFER_TIMEOUT_MS, 25_000);
+  assert.equal(DISPATCH_OFFER_TIMEOUT_MS, process.env.NODE_ENV === 'production' ? 25_000 : 120_000);
+});
+
+test('manual dispatch assignments require a meaningful, trimmed reason', () => {
+  const driverId = new Types.ObjectId().toString();
+  assert.equal(dispatchManualAssignSchema.safeParse({ driverId, reason: '   ' }).success, false);
+  assert.equal(dispatchManualAssignSchema.safeParse({ driverId, reason: 'four' }).success, false);
+  assert.deepEqual(dispatchManualAssignSchema.parse({ driverId, reason: '  dispatcher decision  ' }), {
+    driverId,
+    reason: 'dispatcher decision',
+  });
 });

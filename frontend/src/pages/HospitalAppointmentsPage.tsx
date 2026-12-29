@@ -5,6 +5,8 @@ import {
   Phone,
   Mail,
   Settings,
+  ChevronDown,
+  ChevronUp,
 } from 'lucide-react';
 import {
   useHospitalAppointments,
@@ -46,6 +48,7 @@ export const HospitalAppointmentsPage = ({ initialSubTab = 'appointments' }: Hos
   const [appointmentStatusFilter, setAppointmentStatusFilter] = useState<AppointmentStatus | 'ALL'>('ALL');
   const [dateFilter, setDateFilter] = useState<string>('');
   const [selectedApptId, setSelectedApptId] = useState<string | null>(null);
+  const [expandedApptId, setExpandedApptId] = useState<string | null>(null);
   const [alternativeDate, setAlternativeDate] = useState('');
   const [alternativeTime, setAlternativeTime] = useState('10:00');
   const [alternativeNotes, setAlternativeNotes] = useState('');
@@ -174,9 +177,11 @@ export const HospitalAppointmentsPage = ({ initialSubTab = 'appointments' }: Hos
   };
 
   const dayNames = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
+  const statusLabel = (value: string) => value.replaceAll('_', ' ').toLowerCase().replace(/\b\w/g, (letter) => letter.toUpperCase());
 
   return (
     <div className="p-4 sm:p-6 lg:p-8 space-y-6 font-sans">
+      <h1 className="sr-only">Hospital Appointments and Care Requests</h1>
       {/* Subtab navigation */}
       <div className="bg-white/[0.03] border border-white/10 p-1.5 rounded-2xl flex flex-wrap gap-2 backdrop-blur-xl shadow-xl">
         <button
@@ -188,7 +193,7 @@ export const HospitalAppointmentsPage = ({ initialSubTab = 'appointments' }: Hos
           }`}
         >
           <Building2 className="w-3.5 h-3.5" />
-          <span>Incoming Care Requests</span>
+          <span>Care requests</span>
         </button>
 
         <button
@@ -200,7 +205,7 @@ export const HospitalAppointmentsPage = ({ initialSubTab = 'appointments' }: Hos
           }`}
         >
           <Calendar className="w-3.5 h-3.5" />
-          <span>Appointments Schedule</span>
+          <span>Appointments</span>
         </button>
 
         <button
@@ -212,7 +217,7 @@ export const HospitalAppointmentsPage = ({ initialSubTab = 'appointments' }: Hos
           }`}
         >
           <Settings className="w-3.5 h-3.5" />
-          <span>Availability Configuration</span>
+          <span>Hours and slots</span>
         </button>
       </div>
 
@@ -231,24 +236,24 @@ export const HospitalAppointmentsPage = ({ initialSubTab = 'appointments' }: Hos
                       : 'bg-white/[0.04] border border-white/10 text-zinc-400 hover:text-zinc-200 hover:bg-white/[0.08]'
                   }`}
                 >
-                  {st}
+                  {st === 'ALL' ? 'All' : statusLabel(st)}
                 </button>
               ))}
             </div>
             <div className="flex items-center gap-2">
               <span className="text-xs font-mono text-zinc-400 bg-white/[0.04] border border-white/10 px-3 py-1.5 rounded-xl">
-                Total: <span className="text-zinc-200 font-semibold">{incomingRequestsQuery.data?.pagination.total ?? 0}</span>
+                Requests: <span className="text-zinc-200 font-semibold">{incomingRequestsQuery.data?.pagination.total ?? 0}</span>
               </span>
             </div>
           </div>
 
           {incomingRequestsQuery.isLoading ? (
-            <div className="p-12 text-center text-sm font-mono text-zinc-500 bg-white/[0.02] border border-white/10 rounded-2xl">
-              Loading incoming care requests...
+            <div className="p-12 text-center text-sm font-mono text-zinc-400 bg-white/[0.02] border border-white/10 rounded-2xl">
+              Loading care requests...
             </div>
           ) : incomingRequestsQuery.data?.items.length === 0 ? (
-            <div className="p-12 bg-white/[0.02] rounded-2xl border border-white/10 text-center text-sm font-mono text-zinc-500">
-              No care requests found for this filter.
+            <div className="p-12 bg-white/[0.02] rounded-2xl border border-white/10 text-center text-sm font-mono text-zinc-400">
+              No care requests found.
             </div>
           ) : (
             <div className="grid gap-3">
@@ -272,17 +277,17 @@ export const HospitalAppointmentsPage = ({ initialSubTab = 'appointments' }: Hos
                               req.status === 'ACCEPTED'
                                 ? 'bg-emerald-500/10 text-emerald-400 border border-emerald-500/30'
                                 : req.status === 'PENDING'
-                                ? 'bg-amber-500/10 text-amber-400 border border-amber-500/30 animate-pulse'
+                                ? 'bg-amber-500/10 text-amber-400 border border-amber-500/30'
                                 : req.status === 'REJECTED'
                                 ? 'bg-rose-500/10 text-rose-400 border border-rose-500/30'
                                 : 'bg-zinc-800 text-zinc-400 border border-zinc-700'
                             }`}
                           >
-                            {req.status}
+                            {statusLabel(req.status)}
                           </span>
                         </div>
                         <p className="text-xs text-zinc-400 mt-1">
-                          <span className="text-zinc-300 font-medium">{req.serviceDepartment}</span> &bull; {req.requestType.replace(/_/g, ' ')} &bull; Timing: <span className="font-mono text-zinc-300">{req.preferredTiming}</span>
+                          <span className="text-zinc-300 font-medium">{req.serviceDepartment}</span> &bull; {statusLabel(req.requestType)} &bull; Time: <span className="font-mono text-zinc-300">{req.preferredTiming}</span>
                         </p>
                       </div>
 
@@ -294,7 +299,7 @@ export const HospitalAppointmentsPage = ({ initialSubTab = 'appointments' }: Hos
                     </div>
 
                     <div className="text-xs text-zinc-300 bg-white/[0.02] border border-white/5 p-4 rounded-xl space-y-1">
-                      <span className="font-semibold text-zinc-200">Visit Reason:</span> {req.visitReason}
+                      <span className="font-semibold text-zinc-200">Reason for visit:</span> {req.visitReason}
                     </div>
 
                     {user && (
@@ -311,8 +316,8 @@ export const HospitalAppointmentsPage = ({ initialSubTab = 'appointments' }: Hos
                             {user.email}
                           </span>
                         )}
-                        <span className="text-zinc-500 font-mono text-[11px]">
-                          Submitted {new Date(req.createdAt).toLocaleString()}
+                        <span className="text-zinc-400 font-mono text-[11px]">
+                          Sent {new Date(req.createdAt).toLocaleString()}
                         </span>
                       </div>
                     )}
@@ -327,7 +332,7 @@ export const HospitalAppointmentsPage = ({ initialSubTab = 'appointments' }: Hos
                           }}
                           className="px-4 py-2 rounded-xl text-xs font-semibold text-zinc-300 bg-white/[0.04] border border-white/10 hover:bg-rose-500/10 hover:text-rose-300 hover:border-rose-500/30 transition-all"
                         >
-                          Decline Request
+                          Say no
                         </button>
                         <button
                           type="button"
@@ -337,7 +342,7 @@ export const HospitalAppointmentsPage = ({ initialSubTab = 'appointments' }: Hos
                           }}
                           className="px-4 py-2 rounded-xl text-xs font-semibold text-white bg-gradient-to-r from-rose-600 to-rose-500 shadow-lg shadow-rose-950/50 hover:from-rose-500 hover:to-rose-400 transition-all"
                         >
-                          Accept Request
+                          Accept
                         </button>
                       </div>
                     )}
@@ -354,7 +359,7 @@ export const HospitalAppointmentsPage = ({ initialSubTab = 'appointments' }: Hos
         <div className="space-y-4">
           <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
             <div className="flex flex-wrap gap-2 text-xs">
-              {(['ALL', 'PENDING', 'CONFIRMED', 'ALTERNATIVE_PROPOSED', 'COMPLETED', 'CANCELLED'] as const).map((st) => (
+              {(['ALL', 'PENDING', 'CONFIRMED', 'ALTERNATIVE_PROPOSED', 'COMPLETED', 'CANCELLED', 'REJECTED'] as const).map((st) => (
                 <button
                   key={st}
                   onClick={() => setAppointmentStatusFilter(st)}
@@ -364,14 +369,15 @@ export const HospitalAppointmentsPage = ({ initialSubTab = 'appointments' }: Hos
                       : 'bg-white/[0.04] border border-white/10 text-zinc-400 hover:text-zinc-200 hover:bg-white/[0.08]'
                   }`}
                 >
-                  {st.replace('_', ' ')}
+                  {st === 'ALL' ? 'All' : statusLabel(st)}
                 </button>
               ))}
             </div>
 
             <div className="flex items-center gap-2">
-              <label className="text-xs font-mono text-zinc-400">Filter by Date:</label>
+              <label htmlFor="hospital-appt-date-filter" className="text-xs font-mono text-zinc-400">Date:</label>
               <input
+                id="hospital-appt-date-filter"
                 type="date"
                 value={dateFilter}
                 onChange={(e) => setDateFilter(e.target.value)}
@@ -389,20 +395,21 @@ export const HospitalAppointmentsPage = ({ initialSubTab = 'appointments' }: Hos
           </div>
 
           {appointmentsQuery.isLoading ? (
-            <div className="p-12 text-center text-sm font-mono text-zinc-500 bg-white/[0.02] border border-white/10 rounded-2xl">
-              Loading appointments...
+            <div className="p-12 text-center text-sm font-mono text-zinc-400 bg-white/[0.02] border border-white/10 rounded-2xl">
+              Loading appointments…
             </div>
           ) : appointmentsQuery.data?.items.length === 0 ? (
-            <div className="p-12 bg-white/[0.02] rounded-2xl border border-white/10 text-center text-sm font-mono text-zinc-500">
-              No appointments scheduled for this filter.
+            <div className="p-12 bg-white/[0.02] rounded-2xl border border-white/10 text-center text-sm font-mono text-zinc-400">
+              No appointments found.
             </div>
           ) : (
             <div className="grid gap-3">
               {appointmentsQuery.data?.items.map((appt) => {
                 const user = typeof appt.userId === 'object' ? appt.userId : null;
+                const expanded = expandedApptId === appt._id;
 
                 return (
-                  <div
+                  <article
                     key={appt._id}
                     className="p-5 sm:p-6 bg-white/[0.03] backdrop-blur-xl rounded-2xl border border-white/10 shadow-xl space-y-4 hover:border-white/20 transition-all"
                   >
@@ -417,7 +424,7 @@ export const HospitalAppointmentsPage = ({ initialSubTab = 'appointments' }: Hos
                               appt.status === 'CONFIRMED'
                                 ? 'bg-emerald-500/10 text-emerald-400 border border-emerald-500/30'
                                 : appt.status === 'PENDING'
-                                ? 'bg-amber-500/10 text-amber-400 border border-amber-500/30 animate-pulse'
+                                ? 'bg-amber-500/10 text-amber-400 border border-amber-500/30'
                                 : appt.status === 'ALTERNATIVE_PROPOSED'
                                 ? 'bg-indigo-500/10 text-indigo-400 border border-indigo-500/30'
                                 : appt.status === 'COMPLETED'
@@ -425,7 +432,7 @@ export const HospitalAppointmentsPage = ({ initialSubTab = 'appointments' }: Hos
                                 : 'bg-rose-500/10 text-rose-400 border border-rose-500/30'
                             }`}
                           >
-                            {appt.status}
+                            {statusLabel(appt.status)}
                           </span>
                         </div>
                         <p className="text-xs text-zinc-400 mt-1">
@@ -443,61 +450,144 @@ export const HospitalAppointmentsPage = ({ initialSubTab = 'appointments' }: Hos
 
                     <div className="text-xs text-zinc-300 bg-white/[0.02] border border-white/5 p-4 rounded-xl space-y-1">
                       <div>
-                        <span className="font-semibold text-zinc-200">Reason:</span> {appt.visitReason}
+                        <span className="font-semibold text-zinc-200">Reason for visit:</span> {appt.visitReason}
                       </div>
                       {appt.notes && (
                         <p className="mt-1 text-zinc-400">
-                          <span className="font-semibold text-zinc-300">Patient Notes:</span> {appt.notes}
+                          <span className="font-semibold text-zinc-300">Notes:</span> {appt.notes}
                         </p>
                       )}
                     </div>
 
                     {/* Actions based on status */}
-                    <div className="flex flex-wrap gap-2.5 justify-end pt-3 border-t border-white/5">
-                      {appt.status === 'PENDING' && (
-                        <>
-                          <button
-                            type="button"
-                            onClick={() => {
-                              setSelectedApptId(appt._id);
-                              setRejectApptModal(true);
-                            }}
-                            className="px-4 py-2 rounded-xl text-xs font-semibold text-zinc-300 bg-white/[0.04] border border-white/10 hover:bg-rose-500/10 hover:text-rose-300 hover:border-rose-500/30 transition-all"
-                          >
-                            Decline
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => {
-                              setSelectedApptId(appt._id);
-                              setAlternativeDate(appt.slotDate);
-                              setShowAlternativeModal(true);
-                            }}
-                            className="px-4 py-2 rounded-xl text-xs font-semibold text-indigo-300 bg-indigo-500/10 border border-indigo-500/30 hover:bg-indigo-500/20 transition-all"
-                          >
-                            Propose New Time
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => confirmApptMutation.mutate({ id: appt._id })}
-                            className="px-4 py-2 rounded-xl text-xs font-semibold text-white bg-gradient-to-r from-rose-600 to-rose-500 shadow-lg shadow-rose-950/50 hover:from-rose-500 hover:to-rose-400 transition-all"
-                          >
-                            Confirm Appointment
-                          </button>
-                        </>
-                      )}
+                    <div className="flex flex-col gap-3 border-t border-white/5 pt-3 sm:flex-row sm:items-center sm:justify-between">
+                      <button
+                        type="button"
+                        onClick={() => setExpandedApptId((current) => current === appt._id ? null : appt._id)}
+                        aria-expanded={expanded}
+                        aria-controls={`hospital-appointment-details-${appt._id}`}
+                        className="inline-flex min-h-10 items-center gap-2 self-start rounded-lg text-left text-xs font-semibold text-rose-300 transition hover:text-rose-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-rose-400"
+                      >
+                        <span>{expanded ? 'Hide complete details' : 'Click to see complete details'}</span>
+                        {expanded ? <ChevronUp className="h-4 w-4" /> : <ChevronDown className="h-4 w-4" />}
+                      </button>
+                      <div className="flex flex-wrap gap-2.5 sm:justify-end">
+                        {appt.status === 'PENDING' && (
+                          <>
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setSelectedApptId(appt._id);
+                                setRejectApptModal(true);
+                              }}
+                              className="px-4 py-2 rounded-xl text-xs font-semibold text-zinc-300 bg-white/[0.04] border border-white/10 hover:bg-rose-500/10 hover:text-rose-300 hover:border-rose-500/30 transition-all"
+                            >
+                              Decline appointment
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setSelectedApptId(appt._id);
+                                setAlternativeDate(appt.slotDate);
+                                setShowAlternativeModal(true);
+                              }}
+                              className="px-4 py-2 rounded-xl text-xs font-semibold text-indigo-300 bg-indigo-500/10 border border-indigo-500/30 hover:bg-indigo-500/20 transition-all"
+                            >
+                              Suggest a new time
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => confirmApptMutation.mutate({ id: appt._id })}
+                              className="px-4 py-2 rounded-xl text-xs font-semibold text-white bg-gradient-to-r from-rose-600 to-rose-500 shadow-lg shadow-rose-950/50 hover:from-rose-500 hover:to-rose-400 transition-all"
+                            >
+                              Accept appointment
+                            </button>
+                          </>
+                        )}
 
-                      {appt.status === 'CONFIRMED' && (
-                        <button
-                          type="button"
-                          onClick={() => completeApptMutation.mutate(appt._id)}
-                          className="px-4 py-2 rounded-xl text-xs font-semibold text-emerald-300 bg-emerald-500/15 border border-emerald-500/30 hover:bg-emerald-500/25 transition-all shadow-lg shadow-emerald-950/30"
-                        >
-                          Mark Completed
-                        </button>
-                      )}
+                        {appt.status === 'CONFIRMED' && (
+                          <button
+                            type="button"
+                            onClick={() => completeApptMutation.mutate(appt._id)}
+                            className="px-4 py-2 rounded-xl text-xs font-semibold text-emerald-300 bg-emerald-500/15 border border-emerald-500/30 hover:bg-emerald-500/25 transition-all shadow-lg shadow-emerald-950/30"
+                          >
+                            Mark as done
+                          </button>
+                        )}
+                      </div>
                     </div>
-                  </div>
+
+                    {expanded && (
+                      <section
+                        id={`hospital-appointment-details-${appt._id}`}
+                        aria-label={`Complete details for ${appt.appointmentCode}`}
+                        className="grid gap-3 border-t border-white/5 pt-4 sm:grid-cols-2"
+                      >
+                        <div className="rounded-xl border border-white/5 bg-white/[0.02] p-4">
+                          <h2 className="text-xs font-semibold uppercase tracking-wide text-zinc-300">Patient contact</h2>
+                          <div className="mt-2 space-y-2 text-xs text-zinc-300">
+                            {user?.phone && <p className="flex items-center gap-2"><Phone className="h-3.5 w-3.5 text-zinc-400" />{user.phone}</p>}
+                            {user?.email && <p className="flex items-center gap-2"><Mail className="h-3.5 w-3.5 text-zinc-400" />{user.email}</p>}
+                            {!user?.phone && !user?.email && <p className="text-zinc-400">Contact details unavailable.</p>}
+                          </div>
+                        </div>
+
+                        <div className="rounded-xl border border-white/5 bg-white/[0.02] p-4">
+                          <h2 className="text-xs font-semibold uppercase tracking-wide text-zinc-300">Appointment details</h2>
+                          <dl className="mt-2 space-y-2 text-xs">
+                            <div className="flex justify-between gap-3"><dt className="text-zinc-400">Duration</dt><dd className="text-right text-zinc-200">{appt.slotDurationMinutes} min</dd></div>
+                            <div className="flex justify-between gap-3"><dt className="text-zinc-400">Created</dt><dd className="text-right text-zinc-200">{new Date(appt.createdAt).toLocaleString()}</dd></div>
+                            <div className="flex justify-between gap-3"><dt className="text-zinc-400">Last updated</dt><dd className="text-right text-zinc-200">{new Date(appt.updatedAt).toLocaleString()}</dd></div>
+                          </dl>
+                        </div>
+
+                        {(appt.cancellationReason || appt.rejectionReason) && (
+                          <div className="rounded-xl border border-rose-500/15 bg-rose-500/[0.04] p-4 sm:col-span-2">
+                            <h2 className="text-xs font-semibold uppercase tracking-wide text-rose-200">
+                              {appt.cancellationReason ? 'Cancellation reason' : 'Rejection reason'}
+                            </h2>
+                            <p className="mt-2 text-xs leading-relaxed text-zinc-300">
+                              {appt.cancellationReason ?? appt.rejectionReason}
+                            </p>
+                          </div>
+                        )}
+
+                        {appt.alternativeSlot && (
+                          <div className="rounded-xl border border-indigo-500/15 bg-indigo-500/[0.04] p-4 sm:col-span-2">
+                            <h2 className="text-xs font-semibold uppercase tracking-wide text-indigo-200">Alternative time proposed</h2>
+                            <p className="mt-2 text-xs text-zinc-300">
+                              {appt.alternativeSlot.date} · {appt.alternativeSlot.startTime}–{appt.alternativeSlot.endTime}
+                            </p>
+                            {appt.alternativeSlot.notes && <p className="mt-1 text-xs text-zinc-400">{appt.alternativeSlot.notes}</p>}
+                            <p className="mt-1 text-[11px] text-zinc-400">
+                              Proposed {new Date(appt.alternativeSlot.proposedAt).toLocaleString()}
+                            </p>
+                          </div>
+                        )}
+
+                        <div className="rounded-xl border border-white/5 bg-white/[0.02] p-4 sm:col-span-2">
+                          <h2 className="text-xs font-semibold uppercase tracking-wide text-zinc-300">Status history</h2>
+                          {appt.statusHistory.length > 0 ? (
+                            <ol className="mt-3 space-y-3">
+                              {appt.statusHistory.map((entry, index) => (
+                                <li key={`${entry.status}-${entry.timestamp}-${index}`} className="border-l border-white/10 pl-3">
+                                  <p className="text-xs font-medium text-zinc-200">{statusLabel(entry.status)}</p>
+                                  <p className="mt-0.5 text-[11px] text-zinc-400">
+                                    {new Date(entry.timestamp).toLocaleString()} · {statusLabel(entry.role)}
+                                  </p>
+                                  {(entry.reason || entry.notes) && (
+                                    <p className="mt-1 text-xs text-zinc-400">{entry.reason ?? entry.notes}</p>
+                                  )}
+                                </li>
+                              ))}
+                            </ol>
+                          ) : (
+                            <p className="mt-2 text-xs text-zinc-400">No status history available.</p>
+                          )}
+                        </div>
+                      </section>
+                    )}
+                  </article>
                 );
               })}
             </div>
@@ -505,17 +595,16 @@ export const HospitalAppointmentsPage = ({ initialSubTab = 'appointments' }: Hos
         </div>
       )}
 
-      {/* Subtab 3: Availability Configuration */}
+      {/* Subtab 3: Hours and slots */}
       {subTab === 'availability' && (
         <form onSubmit={handleSaveAvailability} className="bg-white/[0.03] backdrop-blur-xl rounded-2xl border border-white/10 p-6 sm:p-8 space-y-6 max-w-4xl shadow-2xl">
           <div>
-            <h3 className="font-semibold text-zinc-100 text-base tracking-tight">Department Availability Configuration</h3>
-            <p className="text-xs text-zinc-400 mt-1">Configure weekly operating hours, appointment slot durations, and capacity per slot.</p>
+            <h2 className="font-semibold text-zinc-100 text-base tracking-tight">Set department hours</h2>
           </div>
 
           {availabilitySettingsQuery.data && availabilitySettingsQuery.data.length > 0 && (
             <div className="space-y-2.5 p-4 bg-white/[0.02] rounded-xl border border-white/5">
-              <span className="text-xs font-mono font-semibold text-zinc-400 uppercase tracking-wider">Currently Configured Departments:</span>
+              <span className="text-xs font-mono font-semibold text-zinc-400 uppercase tracking-wider">Departments with saved hours:</span>
               <div className="flex flex-wrap gap-2">
                 {availabilitySettingsQuery.data.map((cfg) => (
                   <button
@@ -530,7 +619,7 @@ export const HospitalAppointmentsPage = ({ initialSubTab = 'appointments' }: Hos
                     }}
                     className="px-3 py-1.5 text-xs bg-white/[0.04] border border-white/10 rounded-xl hover:border-rose-500/40 hover:text-rose-300 font-mono text-zinc-300 transition-all"
                   >
-                    {cfg.department} ({cfg.slotDurationMinutes}m &bull; cap: {cfg.maxCapacityPerSlot})
+                    {cfg.department} ({cfg.slotDurationMinutes} min &bull; up to {cfg.maxCapacityPerSlot} patients)
                   </button>
                 ))}
               </div>
@@ -539,8 +628,9 @@ export const HospitalAppointmentsPage = ({ initialSubTab = 'appointments' }: Hos
 
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
             <div className="space-y-1.5">
-              <label className="text-xs font-mono uppercase tracking-wider text-zinc-400">Department</label>
+              <label htmlFor="sched-department" className="text-xs font-mono uppercase tracking-wider text-zinc-400">Department</label>
               <input
+                id="sched-department"
                 type="text"
                 value={editingDept}
                 onChange={(e) => setEditingDept(e.target.value)}
@@ -550,23 +640,25 @@ export const HospitalAppointmentsPage = ({ initialSubTab = 'appointments' }: Hos
             </div>
 
             <div className="space-y-1.5">
-              <label className="text-xs font-mono uppercase tracking-wider text-zinc-400">Slot Duration</label>
+              <label htmlFor="sched-visit-length" className="text-xs font-mono uppercase tracking-wider text-zinc-400">Visit length</label>
               <select
+                id="sched-visit-length"
                 value={slotDuration}
                 onChange={(e) => setSlotDuration(Number(e.target.value))}
                 className="w-full h-10 px-3 text-xs bg-zinc-900 border border-white/10 text-zinc-100 rounded-xl outline-none focus:border-rose-500/50 [color-scheme:dark]"
               >
-                <option value={15} className="bg-zinc-900 text-zinc-100">15 Minutes</option>
-                <option value={20} className="bg-zinc-900 text-zinc-100">20 Minutes</option>
-                <option value={30} className="bg-zinc-900 text-zinc-100">30 Minutes</option>
-                <option value={45} className="bg-zinc-900 text-zinc-100">45 Minutes</option>
-                <option value={60} className="bg-zinc-900 text-zinc-100">60 Minutes</option>
+                <option value={15} className="bg-zinc-900 text-zinc-100">15 minutes</option>
+                <option value={20} className="bg-zinc-900 text-zinc-100">20 minutes</option>
+                <option value={30} className="bg-zinc-900 text-zinc-100">30 minutes</option>
+                <option value={45} className="bg-zinc-900 text-zinc-100">45 minutes</option>
+                <option value={60} className="bg-zinc-900 text-zinc-100">60 minutes</option>
               </select>
             </div>
 
             <div className="space-y-1.5">
-              <label className="text-xs font-mono uppercase tracking-wider text-zinc-400">Max Capacity / Slot</label>
+              <label htmlFor="sched-patients-per-slot" className="text-xs font-mono uppercase tracking-wider text-zinc-400">Patients per time</label>
               <input
+                id="sched-patients-per-slot"
                 type="number"
                 min={1}
                 max={20}
@@ -580,7 +672,7 @@ export const HospitalAppointmentsPage = ({ initialSubTab = 'appointments' }: Hos
 
           {/* Weekly Schedule Table */}
           <div className="space-y-2.5">
-            <label className="text-xs font-mono uppercase tracking-wider text-zinc-400">Weekly Schedule</label>
+            <label className="text-xs font-mono uppercase tracking-wider text-zinc-400">Weekly hours</label>
             <div className="space-y-2">
               {weeklySchedule.map((day, idx) => (
                 <div key={day.dayOfWeek} className="flex flex-wrap items-center gap-3 p-3 bg-white/[0.02] border border-white/5 rounded-xl text-xs text-zinc-300">
@@ -602,6 +694,7 @@ export const HospitalAppointmentsPage = ({ initialSubTab = 'appointments' }: Hos
                   {day.isEnabled ? (
                     <div className="flex flex-wrap items-center gap-2">
                       <input
+                        aria-label={`${dayNames[day.dayOfWeek]} opening time`}
                         type="time"
                         value={day.startTime}
                         onChange={(e) => {
@@ -612,8 +705,9 @@ export const HospitalAppointmentsPage = ({ initialSubTab = 'appointments' }: Hos
                         }}
                         className="h-8 px-2.5 bg-white/[0.04] border border-white/10 text-zinc-200 rounded-lg outline-none focus:border-rose-500/50 [color-scheme:dark]"
                       />
-                      <span className="text-zinc-500 text-xs">to</span>
+                      <span className="text-zinc-400 text-xs">to</span>
                       <input
+                        aria-label={`${dayNames[day.dayOfWeek]} closing time`}
                         type="time"
                         value={day.endTime}
                         onChange={(e) => {
@@ -624,8 +718,9 @@ export const HospitalAppointmentsPage = ({ initialSubTab = 'appointments' }: Hos
                         }}
                         className="h-8 px-2.5 bg-white/[0.04] border border-white/10 text-zinc-200 rounded-lg outline-none focus:border-rose-500/50 [color-scheme:dark]"
                       />
-                      <span className="text-zinc-500 text-[11px] ml-2 font-mono">Break:</span>
+                      <span className="text-zinc-400 text-[11px] ml-2 font-mono">Break time:</span>
                       <input
+                        aria-label={`${dayNames[day.dayOfWeek]} break start time`}
                         type="time"
                         value={day.breakStartTime || ''}
                         onChange={(e) => {
@@ -636,8 +731,9 @@ export const HospitalAppointmentsPage = ({ initialSubTab = 'appointments' }: Hos
                         }}
                         className="h-8 px-2.5 bg-white/[0.04] border border-white/10 text-zinc-200 rounded-lg outline-none focus:border-rose-500/50 [color-scheme:dark]"
                       />
-                      <span className="text-zinc-500 text-xs">-</span>
+                      <span className="text-zinc-400 text-xs">-</span>
                       <input
+                        aria-label={`${dayNames[day.dayOfWeek]} break end time`}
                         type="time"
                         value={day.breakEndTime || ''}
                         onChange={(e) => {
@@ -650,7 +746,7 @@ export const HospitalAppointmentsPage = ({ initialSubTab = 'appointments' }: Hos
                       />
                     </div>
                   ) : (
-                    <span className="text-zinc-500 italic font-mono text-xs">Closed / Inactive</span>
+                    <span className="text-zinc-400 italic font-mono text-xs">Closed</span>
                   )}
                 </div>
               ))}
@@ -658,13 +754,14 @@ export const HospitalAppointmentsPage = ({ initialSubTab = 'appointments' }: Hos
           </div>
 
           <div className="space-y-1.5">
-            <label className="text-xs font-mono uppercase tracking-wider text-zinc-400">Blackout Dates (Comma-separated YYYY-MM-DD)</label>
+            <label htmlFor="sched-blackout-dates" className="text-xs font-mono uppercase tracking-wider text-zinc-400">Dates when closed (use YYYY-MM-DD, separate with commas)</label>
             <input
+              id="sched-blackout-dates"
               type="text"
               placeholder="2026-12-25, 2027-01-01"
               value={blackoutDatesInput}
               onChange={(e) => setBlackoutDatesInput(e.target.value)}
-              className="w-full h-10 px-3 text-xs bg-white/[0.04] border border-white/10 text-zinc-100 placeholder-zinc-500 rounded-xl outline-none focus:border-rose-500/50 font-mono"
+              className="w-full h-10 px-3 text-xs bg-white/[0.04] border border-white/10 text-zinc-100 placeholder-zinc-400 rounded-xl outline-none focus:border-rose-500/50 font-mono"
             />
           </div>
 
@@ -674,7 +771,7 @@ export const HospitalAppointmentsPage = ({ initialSubTab = 'appointments' }: Hos
               disabled={updateSettingsMutation.isPending}
               className="px-6 py-2.5 rounded-xl text-xs font-semibold text-white bg-gradient-to-r from-rose-600 to-rose-500 shadow-lg shadow-rose-950/50 hover:from-rose-500 hover:to-rose-400 transition-all disabled:opacity-50"
             >
-              {updateSettingsMutation.isPending ? 'Saving...' : 'Save Availability Settings'}
+              {updateSettingsMutation.isPending ? 'Saving…' : 'Save hours'}
             </button>
           </div>
         </form>
@@ -684,30 +781,32 @@ export const HospitalAppointmentsPage = ({ initialSubTab = 'appointments' }: Hos
       {selectedRequestId && responseAction && (
         <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/80 backdrop-blur-md">
           <form onSubmit={handleRespondCareRequest} className="w-full max-w-md bg-zinc-950/95 border border-white/15 backdrop-blur-2xl rounded-2xl shadow-2xl p-6 space-y-4 text-zinc-100">
-            <h3 className="font-semibold text-zinc-100 text-base tracking-tight">
-              {responseAction === 'ACCEPT' ? 'Accept Care Request' : 'Decline Care Request'}
-            </h3>
+            <h2 className="font-semibold text-zinc-100 text-base tracking-tight">
+              {responseAction === 'ACCEPT' ? 'Accept care request' : 'Say no to care request'}
+            </h2>
 
             {responseAction === 'ACCEPT' ? (
               <div className="space-y-1.5">
-                <label className="text-xs font-mono uppercase tracking-wider text-zinc-400">Instructions / Notes for Patient (Optional)</label>
+                <label htmlFor="care-accept-notes" className="text-xs font-mono uppercase tracking-wider text-zinc-400">Note for patient (optional)</label>
                 <textarea
+                  id="care-accept-notes"
                   value={responseNotes}
                   onChange={(e) => setResponseNotes(e.target.value)}
                   rows={3}
-                  placeholder="e.g. Please arrive 15 minutes before 10:00 AM with prior medical reports..."
-                  className="w-full p-3 text-xs bg-white/[0.04] border border-white/10 rounded-xl text-zinc-100 placeholder-zinc-500 outline-none focus:border-rose-500/50"
+                  placeholder="For example: Please come 15 minutes early and bring your medical papers."
+                  className="w-full p-3 text-xs bg-white/[0.04] border border-white/10 rounded-xl text-zinc-100 placeholder-zinc-400 outline-none focus:border-rose-500/50"
                 />
               </div>
             ) : (
               <div className="space-y-1.5">
-                <label className="text-xs font-mono uppercase tracking-wider text-zinc-400">Reason for Declining (Required)</label>
+                <label htmlFor="care-reject-reason" className="text-xs font-mono uppercase tracking-wider text-zinc-400">Why can't you accept? (Required)</label>
                 <textarea
+                  id="care-reject-reason"
                   value={rejectionReason}
                   onChange={(e) => setRejectionReason(e.target.value)}
                   rows={3}
-                  placeholder="e.g. The specialist is on leave; please contact next week..."
-                  className="w-full p-3 text-xs bg-white/[0.04] border border-white/10 rounded-xl text-zinc-100 placeholder-zinc-500 outline-none focus:border-rose-500/50"
+                  placeholder="For example: The doctor is away. Please call next week."
+                  className="w-full p-3 text-xs bg-white/[0.04] border border-white/10 rounded-xl text-zinc-100 placeholder-zinc-400 outline-none focus:border-rose-500/50"
                   required
                 />
               </div>
@@ -733,7 +832,7 @@ export const HospitalAppointmentsPage = ({ initialSubTab = 'appointments' }: Hos
                     : 'bg-rose-600/90 hover:bg-rose-600 shadow-rose-950/60'
                 }`}
               >
-                {respondCareMutation.isPending ? 'Submitting...' : responseAction === 'ACCEPT' ? 'Confirm Acceptance' : 'Decline Request'}
+                {respondCareMutation.isPending ? 'Sending…' : responseAction === 'ACCEPT' ? 'Accept request' : 'Send reply'}
               </button>
             </div>
           </form>
@@ -745,14 +844,15 @@ export const HospitalAppointmentsPage = ({ initialSubTab = 'appointments' }: Hos
         <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/80 backdrop-blur-md">
           <form onSubmit={handleProposeAlternative} className="w-full max-w-md bg-zinc-950/95 border border-white/15 backdrop-blur-2xl rounded-2xl shadow-2xl p-6 space-y-4 text-zinc-100">
             <div>
-              <h3 className="font-semibold text-zinc-100 text-base tracking-tight">Propose Alternative Time</h3>
-              <p className="text-xs text-zinc-400 mt-1">Offer the patient an alternative date or time window for this appointment.</p>
+              <h2 className="font-semibold text-zinc-100 text-base tracking-tight">Suggest a new time</h2>
+              <p className="text-xs text-zinc-400 mt-1">Offer a new date or time for this visit.</p>
             </div>
 
             <div className="grid grid-cols-2 gap-3">
               <div className="space-y-1.5">
-                <label className="text-xs font-mono uppercase tracking-wider text-zinc-400">Date</label>
+                <label htmlFor="alt-slot-date" className="text-xs font-mono uppercase tracking-wider text-zinc-400">Date</label>
                 <input
+                  id="alt-slot-date"
                   type="date"
                   value={alternativeDate}
                   onChange={(e) => setAlternativeDate(e.target.value)}
@@ -761,8 +861,9 @@ export const HospitalAppointmentsPage = ({ initialSubTab = 'appointments' }: Hos
                 />
               </div>
               <div className="space-y-1.5">
-                <label className="text-xs font-mono uppercase tracking-wider text-zinc-400">Time</label>
+                <label htmlFor="alt-slot-time" className="text-xs font-mono uppercase tracking-wider text-zinc-400">Time</label>
                 <input
+                  id="alt-slot-time"
                   type="time"
                   value={alternativeTime}
                   onChange={(e) => setAlternativeTime(e.target.value)}
@@ -773,13 +874,14 @@ export const HospitalAppointmentsPage = ({ initialSubTab = 'appointments' }: Hos
             </div>
 
             <div className="space-y-1.5">
-              <label className="text-xs font-mono uppercase tracking-wider text-zinc-400">Note for Patient</label>
+              <label htmlFor="alt-slot-notes" className="text-xs font-mono uppercase tracking-wider text-zinc-400">Note for Patient</label>
               <input
+                id="alt-slot-notes"
                 type="text"
-                placeholder="Doctor in surgery at original time..."
+                placeholder="For example: The doctor is busy at that time."
                 value={alternativeNotes}
                 onChange={(e) => setAlternativeNotes(e.target.value)}
-                className="w-full h-9 px-3 text-xs bg-white/[0.04] border border-white/10 text-zinc-100 placeholder-zinc-500 rounded-xl outline-none focus:border-rose-500/50"
+                className="w-full h-9 px-3 text-xs bg-white/[0.04] border border-white/10 text-zinc-100 placeholder-zinc-400 rounded-xl outline-none focus:border-rose-500/50"
               />
             </div>
 
@@ -796,7 +898,7 @@ export const HospitalAppointmentsPage = ({ initialSubTab = 'appointments' }: Hos
                 disabled={proposeAltMutation.isPending}
                 className="px-4 py-2 rounded-xl text-xs font-semibold text-white bg-gradient-to-r from-rose-600 to-rose-500 shadow-lg shadow-rose-950/50 hover:from-rose-500 hover:to-rose-400 transition-all"
               >
-                {proposeAltMutation.isPending ? 'Sending...' : 'Send Proposal'}
+                {proposeAltMutation.isPending ? 'Sending…' : 'Send new time'}
               </button>
             </div>
           </form>
@@ -808,18 +910,19 @@ export const HospitalAppointmentsPage = ({ initialSubTab = 'appointments' }: Hos
         <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/80 backdrop-blur-md">
           <form onSubmit={handleRejectAppointment} className="w-full max-w-md bg-zinc-950/95 border border-white/15 backdrop-blur-2xl rounded-2xl shadow-2xl p-6 space-y-4 text-zinc-100">
             <div>
-              <h3 className="font-semibold text-zinc-100 text-base tracking-tight">Decline Appointment</h3>
-              <p className="text-xs text-zinc-400 mt-1">Provide a reason to notify the patient of the cancellation.</p>
+              <h2 className="font-semibold text-zinc-100 text-base tracking-tight">Say no to appointment</h2>
+              <p className="text-xs text-zinc-400 mt-1">Tell the patient why this visit cannot happen.</p>
             </div>
 
             <div className="space-y-1.5">
-              <label className="text-xs font-mono uppercase tracking-wider text-zinc-400">Reason for Declining (Required)</label>
+              <label htmlFor="appt-reject-reason" className="text-xs font-mono uppercase tracking-wider text-zinc-400">Why can't you accept? (Required)</label>
               <textarea
+                id="appt-reject-reason"
                 value={apptRejectReason}
                 onChange={(e) => setApptRejectReason(e.target.value)}
                 rows={3}
-                placeholder="e.g. Clinic undergoing deep sanitization / Doctor unavailable..."
-                className="w-full p-3 text-xs bg-white/[0.04] border border-white/10 rounded-xl text-zinc-100 placeholder-zinc-500 outline-none focus:border-rose-500/50"
+                placeholder="For example: The doctor is not available."
+                className="w-full p-3 text-xs bg-white/[0.04] border border-white/10 rounded-xl text-zinc-100 placeholder-zinc-400 outline-none focus:border-rose-500/50"
                 required
               />
             </div>
@@ -837,7 +940,7 @@ export const HospitalAppointmentsPage = ({ initialSubTab = 'appointments' }: Hos
                 disabled={rejectApptMutation.isPending}
                 className="px-4 py-2 rounded-xl text-xs font-semibold text-white bg-rose-600/90 hover:bg-rose-600 shadow-lg shadow-rose-950/60 transition-all"
               >
-                {rejectApptMutation.isPending ? 'Declining...' : 'Decline Appointment'}
+                {rejectApptMutation.isPending ? 'Sending…' : 'Say no'}
               </button>
             </div>
           </form>

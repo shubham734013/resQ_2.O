@@ -10,16 +10,16 @@ export interface FilterChipsProps {
 }
 
 const CATEGORIES: { id: FacilityCategory; label: string }[] = [
-  { id: 'all', label: 'All Facilities' },
-  { id: 'emergency', label: 'Emergency & Trauma' },
-  { id: 'cardiology', label: 'Cardiology' },
-  { id: 'neurology', label: 'Neurology' },
-  { id: 'orthopaedics', label: 'Orthopaedics' },
-  { id: 'pediatric', label: 'Paediatrics' },
-  { id: 'maternity', label: 'Maternity' },
-  { id: 'multispeciality', label: 'Multispeciality' },
-  { id: 'urgent_care', label: 'Urgent Care' },
-  { id: 'general', label: 'General Hospital' },
+  { id: 'all', label: 'All care' },
+  { id: 'emergency', label: 'Emergency and injuries' },
+  { id: 'cardiology', label: 'Heart care' },
+  { id: 'neurology', label: 'Brain and nerves' },
+  { id: 'orthopaedics', label: 'Bones and joints' },
+  { id: 'pediatric', label: 'Child care' },
+  { id: 'maternity', label: 'Pregnancy and birth' },
+  { id: 'multispeciality', label: 'Many types of care' },
+  { id: 'urgent_care', label: 'Urgent care' },
+  { id: 'general', label: 'General hospital' },
 ];
 
 export const FacilityFilterChips = ({
@@ -28,57 +28,12 @@ export const FacilityFilterChips = ({
   emergencyOnly,
   onToggleEmergencyOnly,
   className = '',
-  variant = 'dark',
 }: FilterChipsProps) => {
-  if (variant === 'light') {
-    return (
-      <div
-        role="group"
-        aria-label="Filter facilities"
-        className={`flex items-center gap-1.5 overflow-x-auto no-scrollbar py-1 text-xs select-none ${className}`}
-      >
-        <button
-          type="button"
-          onClick={onToggleEmergencyOnly}
-          aria-pressed={emergencyOnly}
-          className={`px-3 py-1.5 rounded-full text-xs font-semibold whitespace-nowrap transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-rose-700 cursor-pointer ${
-            emergencyOnly
-              ? 'bg-rose-700 text-white shadow-xs'
-              : 'bg-white text-slate-700 border border-slate-200 hover:bg-slate-50'
-          }`}
-        >
-          ● 24/7 Emergency Only
-        </button>
-
-        <div className="w-[1px] h-4 bg-slate-200 shrink-0 mx-0.5" aria-hidden="true" />
-
-        {CATEGORIES.map((cat) => {
-          const isSelected = activeCategory === cat.id;
-          return (
-            <button
-              key={cat.id}
-              type="button"
-              onClick={() => onSelectCategory(cat.id)}
-              aria-pressed={isSelected}
-              className={`px-3 py-1.5 rounded-full text-xs font-medium whitespace-nowrap transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-slate-900 cursor-pointer ${
-                isSelected
-                  ? 'bg-slate-900 text-white shadow-xs'
-                  : 'bg-white text-slate-600 border border-slate-200 hover:bg-slate-50 hover:text-slate-900'
-              }`}
-            >
-              {cat.label}
-            </button>
-          );
-        })}
-      </div>
-    );
-  }
-
   // Dark obsidian glassmorphism design system
   return (
     <div
       role="group"
-      aria-label="Filter facilities"
+      aria-label="Filter care"
       className={`flex items-center gap-2 overflow-x-auto no-scrollbar py-1 text-xs select-none ${className}`}
     >
       {/* 24/7 Emergency Only Toggle Pill */}
@@ -93,7 +48,7 @@ export const FacilityFilterChips = ({
         }`}
       >
         <span className={`h-1.5 w-1.5 rounded-full ${emergencyOnly ? 'bg-white animate-pulse' : 'bg-rose-500'}`} />
-        <span>24/7 Emergency Only</span>
+        <span>Emergency care only</span>
       </button>
 
       <div className="w-[1px] h-5 bg-white/10 shrink-0 mx-0.5" aria-hidden="true" />

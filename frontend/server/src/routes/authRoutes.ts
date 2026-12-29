@@ -3,24 +3,30 @@ import {
   adminLoginController,
   driverProfileController,
   linkSocialController,
-  listActiveProvidersController,
   loginController,
   logoutController,
   meController,
-  providerProfileController,
   refreshController,
   registerAmbulanceDriverController,
-  registerAmbulanceProviderController,
   registerHospitalController,
   registerUserController,
   socialLoginController,
   forgotPasswordController,
+  verifyResetOtpController,
   resetPasswordController,
   adminMfaVerifyLoginController,
   adminMfaSetupController,
   adminMfaConfirmSetupController,
   adminMfaDisableController,
   adminMfaStatusController,
+  hospitalStaffLoginController,
+  hospitalStaffActivationController,
+  hospitalStaffForgotPasswordController,
+  hospitalStaffResetPasswordController,
+  hospitalStaffMfaVerifyLoginController,
+  hospitalStaffMfaSetupController,
+  hospitalStaffMfaConfirmController,
+  hospitalStaffMfaDisableController,
 } from '../controllers/authController.js';
 import { authenticate } from '../middlewares/authenticate.js';
 import { authenticateMfaSetup } from '../middlewares/authenticateMfaSetup.js';
@@ -29,18 +35,24 @@ import { validateBody } from '../middlewares/validate.js';
 import { rateLimit } from '../middlewares/rateLimit.js';
 import {
   ambulanceDriverRegistrationSchema,
-  ambulanceProviderRegistrationSchema,
   hospitalRegistrationSchema,
   loginSchema,
   userRegistrationSchema,
   socialAuthSchema,
   driverProfileSchema,
-  providerProfileSchema,
   forgotPasswordSchema,
+  verifyResetOtpSchema,
   resetPasswordSchema,
   adminMfaVerifyLoginSchema,
   adminMfaConfirmSetupSchema,
   adminMfaDisableSchema,
+  hospitalStaffLoginSchema,
+  hospitalStaffActivationSchema,
+  hospitalStaffForgotPasswordSchema,
+  hospitalStaffResetPasswordSchema,
+  hospitalStaffMfaVerifyLoginSchema,
+  hospitalStaffMfaConfirmSchema,
+  hospitalStaffMfaDisableSchema,
 } from '../schemas/auth.js';
 
 export const authRouter = Router();
@@ -52,12 +64,18 @@ authRouter.get('/', (_: Request, res: Response) => {
   res.json({ message: 'Please log in via /login endpoint' });
 });
 
-authRouter.get('/ambulance-providers', listActiveProvidersController);
 authRouter.post('/register', authLimiter, validateBody(userRegistrationSchema), registerUserController);
 authRouter.post('/register/user', authLimiter, validateBody(userRegistrationSchema), registerUserController);
 authRouter.post('/register/hospital', authLimiter, validateBody(hospitalRegistrationSchema), registerHospitalController);
-authRouter.post('/register/ambulance-provider', authLimiter, validateBody(ambulanceProviderRegistrationSchema), registerAmbulanceProviderController);
 authRouter.post('/register/ambulance-driver', authLimiter, validateBody(ambulanceDriverRegistrationSchema), registerAmbulanceDriverController);
+authRouter.post('/hospital-staff/login', authLimiter, validateBody(hospitalStaffLoginSchema), hospitalStaffLoginController);
+authRouter.post('/hospital-staff/activate', authLimiter, validateBody(hospitalStaffActivationSchema), hospitalStaffActivationController);
+authRouter.post('/hospital-staff/forgot-password', authLimiter, validateBody(hospitalStaffForgotPasswordSchema), hospitalStaffForgotPasswordController);
+authRouter.post('/hospital-staff/reset-password', authLimiter, validateBody(hospitalStaffResetPasswordSchema), hospitalStaffResetPasswordController);
+authRouter.post('/hospital-staff/mfa/verify-login', authLimiter, validateBody(hospitalStaffMfaVerifyLoginSchema), hospitalStaffMfaVerifyLoginController);
+authRouter.post('/hospital-staff/mfa/setup', authLimiter, authenticate, hospitalStaffMfaSetupController);
+authRouter.post('/hospital-staff/mfa/confirm', authLimiter, authenticate, validateBody(hospitalStaffMfaConfirmSchema), hospitalStaffMfaConfirmController);
+authRouter.post('/hospital-staff/mfa/disable', authLimiter, authenticate, validateBody(hospitalStaffMfaDisableSchema), hospitalStaffMfaDisableController);
 
 authRouter.post('/login/user', authLimiter, validateBody(loginSchema), (req: Request, res: Response, next: NextFunction) => {
   req.body.roleHint = 'USER';
@@ -89,20 +107,20 @@ authRouter.post('/microsoft', authLimiter, validateBody(socialAuthSchema), (req:
   void socialLoginController(req, res).catch(next);
 });
 
-authRouter.post('/link/google', authenticate, authorizeRole('USER', 'AMBULANCE_PROVIDER'), validateBody(socialAuthSchema), (req: Request, res: Response, next: NextFunction) => {
+authRouter.post('/link/google', authenticate, authorizeRole('USER'), validateBody(socialAuthSchema), (req: Request, res: Response, next: NextFunction) => {
   req.params.provider = 'GOOGLE';
   void linkSocialController(req, res).catch(next);
 });
 
-authRouter.post('/link/microsoft', authenticate, authorizeRole('USER', 'AMBULANCE_PROVIDER'), validateBody(socialAuthSchema), (req: Request, res: Response, next: NextFunction) => {
+authRouter.post('/link/microsoft', authenticate, authorizeRole('USER'), validateBody(socialAuthSchema), (req: Request, res: Response, next: NextFunction) => {
   req.params.provider = 'MICROSOFT';
   void linkSocialController(req, res).catch(next);
 });
 
 authRouter.patch('/driver/profile', authenticate, authorizeRole('AMBULANCE_DRIVER'), validateBody(driverProfileSchema), driverProfileController);
-authRouter.patch('/provider/profile', authenticate, authorizeRole('AMBULANCE_PROVIDER'), validateBody(providerProfileSchema), providerProfileController);
 
 authRouter.post('/forgot-password', authLimiter, validateBody(forgotPasswordSchema), forgotPasswordController);
+authRouter.post('/verify-reset-otp', authLimiter, validateBody(verifyResetOtpSchema), verifyResetOtpController);
 authRouter.post('/reset-password', authLimiter, validateBody(resetPasswordSchema), resetPasswordController);
 
 authRouter.get('/me', authenticate, meController);

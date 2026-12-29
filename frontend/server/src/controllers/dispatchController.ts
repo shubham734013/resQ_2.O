@@ -24,8 +24,8 @@ const query = (res: Response) => res.locals.validatedQuery as { status?: Dispatc
 export const adminDispatchJobs = async (_req: Request, res: Response) => sendSuccess(res, await dispatch.listDispatchJobs(query(res)));
 export const adminRetryDispatch = async (req: Request, res: Response) => sendSuccess(res, await dispatch.retryDispatchJob(actorId(req, 'ADMIN'), paramId(req)));
 export const adminManualAssignDispatch = async (req: Request, res: Response) => {
-  const body = res.locals.validatedBody as { driverId: string };
-  return sendSuccess(res, await dispatch.manualAssignDispatchJob(actorId(req, 'ADMIN'), paramId(req), body.driverId));
+  const body = res.locals.validatedBody as { driverId: string; reason: string };
+  return sendSuccess(res, await dispatch.manualAssignDispatchJob(actorId(req, 'ADMIN'), paramId(req), body.driverId, body.reason));
 };
 export const adminEscalateDispatch = async (req: Request, res: Response) => {
   const body = res.locals.validatedBody as { reason: string };

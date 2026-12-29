@@ -1,0 +1,17 @@
+{
+  "name": "ResQ — Emergency Response & Healthcare Coordination",
+  "short_name": "ResQ",
+  "description": "Coordinate emergency response, locate verified hospitals, and track real-time medical transport.",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#08090a",
+  "theme_color": "#08090a",
+  "icons": [
+    {
+      "src": "/resq-circular-ecg.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any"
+    }
+  ]
+}

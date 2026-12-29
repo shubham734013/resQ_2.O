@@ -27,10 +27,10 @@ const toRouteItem = (route: Awaited<ReturnType<typeof mapsApi.route>>['routes'][
         ? 'unknown'
         : 'light',
   summary: route.summary,
-  viaRoute: 'Google route',
+  viaRoute: route.viaRoute || 'TomTom route',
   isRecommended: route.recommended,
   polylinePoints: route.polyline.map((point) => ({ x: 0, y: 0, latitude: point.latitude, longitude: point.longitude })),
-  googlePath: route.polyline,
+  mapPath: route.polyline,
   instructions: route.instructions,
 });
 
@@ -79,10 +79,10 @@ const calculateDirectRoute = (
     durationSeconds,
     trafficCondition: 'unknown',
     summary: 'Direct route estimate',
-    viaRoute: 'Direct road estimate (Google Routes API fallback)',
+    viaRoute: 'Direct road estimate (TomTom fallback)',
     isRecommended: true,
     polylinePoints: polyline.map((p) => ({ x: 0, y: 0, latitude: p.latitude, longitude: p.longitude })),
-    googlePath: polyline,
+    mapPath: polyline,
     instructions: [
       {
         id: 'fb-step-1',
@@ -184,7 +184,13 @@ export function useMapRoute(
   }, [customDestLat, customDestLng, customDestName, hasFacilityCoords, facilityLat, facilityLng, facilityName, geocodedLat, geocodedLng]);
 
   const query = useQuery({
-    queryKey: ['google-route', origin?.latitude, origin?.longitude, destination?.latitude, destination?.longitude],
+    queryKey: [
+      'tomtom-route',
+      origin ? origin.latitude.toFixed(4) : null,
+      origin ? origin.longitude.toFixed(4) : null,
+      destination ? destination.latitude.toFixed(4) : null,
+      destination ? destination.longitude.toFixed(4) : null,
+    ],
     queryFn: () => mapsApi.route({
       origin: { latitude: origin!.latitude, longitude: origin!.longitude },
       destination: { latitude: destination!.latitude, longitude: destination!.longitude },
@@ -192,7 +198,8 @@ export function useMapRoute(
       routingPreference: 'TRAFFIC_AWARE',
     }),
     enabled: Boolean(origin && destination),
-    staleTime: 30_000,
+    staleTime: (q) => (q.state.data?.isFallback ? 0 : 60_000),
+    placeholderData: (previousData) => previousData,
     retry: retryTransientFailure,
   });
 

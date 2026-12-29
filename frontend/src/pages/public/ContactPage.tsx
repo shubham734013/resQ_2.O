@@ -1,9 +1,5 @@
-import { useState } from 'react';
-import type { FormEvent } from 'react';
-import { motion } from 'framer-motion';
-import { Link } from 'react-router-dom';
+import { useState, type FormEvent } from 'react';
 import {
-  AlertTriangle,
   Phone,
   Mail,
   MapPin,
@@ -13,7 +9,7 @@ import {
   Send,
   ShieldCheck,
 } from 'lucide-react';
-import { ROUTES } from '../../routes/routePaths';
+import { userApi } from '../../services/userApi';
 
 type InquiryType =
   | 'General Inquiry'
@@ -45,53 +41,36 @@ export const ContactPage = () => {
   const [formData, setFormData] = useState<ContactFormData>(initialForm);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [submittedTicket, setSubmittedTicket] = useState<string | null>(null);
+  const [submitError, setSubmitError] = useState<string | null>(null);
 
   const update = (field: keyof ContactFormData, value: string) =>
     setFormData((prev) => ({ ...prev, [field]: value }));
 
-  const handleSubmit = (e: FormEvent) => {
+  const handleSubmit = async (e: FormEvent) => {
     e.preventDefault();
     setIsSubmitting(true);
-
-    // Simulate high-reliability transmission
-    setTimeout(() => {
-      const ticketId = `NOC-${Math.floor(1000 + Math.random() * 9000)}-${new Date().getFullYear()}`;
-      setIsSubmitting(false);
-      setSubmittedTicket(ticketId);
+    setSubmitError(null);
+    try {
+      const res = await userApi.submitPublicGrievance({
+        contactName: formData.fullName.trim(),
+        contactEmail: formData.email.trim(),
+        category: formData.inquiryType === 'Media & Security Governance' ? 'PRIVACY_GRIEVANCE' : 'GENERAL',
+        subject: `[${formData.inquiryType}] ${formData.organization ? `${formData.organization} (${formData.priority})` : formData.priority}`,
+        description: formData.message.trim(),
+      });
+      setSubmittedTicket(res.reference);
       setFormData(initialForm);
-    }, 1200);
+    } catch (err) {
+      setSubmitError(err instanceof Error ? err.message : 'Could not submit your request. Please try again.');
+    } finally {
+      setIsSubmitting(false);
+    }
   };
 
   return (
     <div className="bg-[#070709] text-white font-sans selection:bg-rose-500/20 selection:text-rose-200 overflow-hidden">
       
-      {/* ─── 1. URGENT EMERGENCY NOTICE BANNER ────────────────────────────── */}
-      <div className="bg-rose-950/40 border-b border-rose-500/20 px-6 py-3.5 backdrop-blur-md">
-        <div className="max-w-7xl mx-auto flex flex-col sm:flex-row items-center justify-between gap-3 text-xs">
-          <div className="flex items-center gap-3 text-center sm:text-left">
-            <span className="relative flex h-2.5 w-2.5 shrink-0">
-              <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-rose-400 opacity-75" />
-              <span className="relative inline-flex rounded-full h-2.5 w-2.5 bg-rose-500" />
-            </span>
-            <p className="text-zinc-200 font-light">
-              <span className="font-bold text-rose-300 uppercase tracking-wide">
-                Urgent Notice:
-              </span>{' '}
-              For active life-threatening emergencies, do not submit a form. Tap SOS on your dashboard or call 112 immediately.
-            </p>
-          </div>
-
-          <Link
-            to={ROUTES.USER.EMERGENCY}
-            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-rose-600 hover:bg-rose-500 text-white font-bold text-[11px] shadow-sm transition-all shrink-0 cursor-pointer"
-          >
-            <AlertTriangle className="h-3.5 w-3.5" />
-            <span>Trigger Priority SOS</span>
-          </Link>
-        </div>
-      </div>
-
-      {/* ─── 2. HERO HEADER ──────────────────────────────────────────────── */}
+      {/* ─── 1. HERO HEADER ──────────────────────────────────────────────── */}
       <section className="relative pt-20 pb-16 md:pt-28 md:pb-24 overflow-hidden mesh-bg grid-texture">
         {/* Soft Ambient Crimson and Amber Glows */}
         <div className="pointer-events-none absolute -top-40 left-1/2 -translate-x-1/2 w-[800px] h-[550px] bg-rose-600/10 rounded-full blur-[140px]" />
@@ -99,24 +78,24 @@ export const ContactPage = () => {
 
         <div className="relative max-w-4xl mx-auto px-6 lg:px-12 text-center">
           <div className="inline-flex items-center gap-2 px-4 py-1.5 rounded-full bg-white/[0.04] backdrop-blur-xl border border-white/10 text-xs text-rose-300 font-mono mb-6">
-            <Radio className="h-3.5 w-3.5 text-rose-500 animate-pulse" />
-            <span>ResQ Network Operations Center (NOC) Desk</span>
+            <Radio className="h-3.5 w-3.5 text-rose-500" />
+            <span>ResQ support team</span>
           </div>
 
           <h1 className="text-4xl sm:text-5xl lg:text-6xl font-light tracking-tight text-white mb-6">
-            Contact Emergency{' '}
+            Contact ResQ{' '}
             <span className="font-semibold text-gradient-crimson">
-              Operations & Triage.
+              support.
             </span>
           </h1>
 
           <p className="text-base sm:text-lg text-zinc-400 font-light max-w-2xl mx-auto leading-relaxed">
-            Direct communication channels for municipal first responders, hospital clinical teams, fleet providers, and citizen support.
+            Get help with ResQ, hospitals, or ambulance services.
           </p>
         </div>
       </section>
 
-      {/* ─── 3. DUAL-COLUMN LAYOUT: OPERATIONS HUB VS INQUIRY FORM ───────── */}
+      {/* ─── 2. DUAL-COLUMN LAYOUT: OPERATIONS HUB VS INQUIRY FORM ───────── */}
       <section className="pb-28 lg:pb-36 relative">
         <div className="max-w-7xl mx-auto px-6 lg:px-12">
           
@@ -132,35 +111,35 @@ export const ContactPage = () => {
                     <Phone className="h-5 w-5" />
                   </div>
                   <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-rose-500/10 border border-rose-500/20 text-[10px] font-mono text-rose-400 font-semibold">
-                    <span className="h-1.5 w-1.5 rounded-full bg-rose-400 animate-pulse" />
-                    24/7/365 LIVE
+                    <span className="h-1.5 w-1.5 rounded-full bg-rose-400" />
+                    Here all day, every day
                   </span>
                 </div>
 
-                <h3 className="text-xl font-light text-white tracking-tight mb-2">
-                  Emergency Dispatch Lines
-                </h3>
+                <h2 className="text-xl font-light text-white tracking-tight mb-2">
+                Emergency phone numbers
+                </h2>
                 <p className="text-xs text-zinc-400 font-light leading-relaxed mb-6">
-                  Direct toll-free telephonic triage for immediate ambulance and trauma coordination:
+                  Call these numbers if someone needs help now:
                 </p>
 
                 <div className="space-y-3 font-mono text-xs">
                   <div className="p-3.5 rounded-xl bg-white/[0.02] border border-white/[0.06] flex items-center justify-between">
-                    <span className="text-zinc-400">National Emergency:</span>
+                    <span className="text-zinc-400">Emergency help:</span>
                     <a href="tel:112" className="text-rose-400 font-bold hover:underline">
                       112
                     </a>
                   </div>
 
                   <div className="p-3.5 rounded-xl bg-white/[0.02] border border-white/[0.06] flex items-center justify-between">
-                    <span className="text-zinc-400">State Ambulance Service:</span>
+                    <span className="text-zinc-400">Ambulance:</span>
                     <a href="tel:108" className="text-white font-bold hover:underline">
                       108
                     </a>
                   </div>
 
                   <div className="p-3.5 rounded-xl bg-white/[0.02] border border-white/[0.06] flex items-center justify-between">
-                    <span className="text-zinc-400">ResQ Dedicated Dispatch:</span>
+                    <span className="text-zinc-400">ResQ:</span>
                     <a href="tel:+911412229999" className="text-amber-400 font-bold hover:underline">
                       +91 141 222 9999
                     </a>
@@ -174,16 +153,16 @@ export const ContactPage = () => {
                   <MapPin className="h-5 w-5 text-amber-400" />
                 </div>
 
-                <h3 className="text-lg font-light text-white tracking-tight mb-2">
-                  Network Operations Center
-                </h3>
+                <h2 className="text-lg font-light text-white tracking-tight mb-2">
+                  ResQ office
+                </h2>
                 <p className="text-xs text-zinc-400 font-light leading-relaxed mb-4">
-                  ResQ Health Systems & Crisis Telemetry Headquarters<br />
+                  ResQ office<br />
                   JL Road, Malviya Nagar, Jaipur, Rajasthan 302017
                 </p>
 
                 <div className="p-3 rounded-xl bg-white/[0.02] border border-white/[0.06] text-[11px] font-mono text-zinc-400 flex items-center justify-between">
-                  <span>GPS Coordinates:</span>
+                  <span>Map location:</span>
                   <span className="text-emerald-400">26.8532° N, 75.8174° E</span>
                 </div>
               </div>
@@ -194,22 +173,22 @@ export const ContactPage = () => {
                   <Clock className="h-5 w-5 text-blue-400" />
                 </div>
 
-                <h3 className="text-lg font-light text-white tracking-tight mb-2">
-                  Operating Hours & Channels
-                </h3>
+                <h2 className="text-lg font-light text-white tracking-tight mb-2">
+                  When we are here
+                </h2>
 
                 <div className="space-y-3 text-xs font-mono text-zinc-400">
                   <div className="flex items-center justify-between">
-                    <span>Emergency SOS Dispatch:</span>
-                    <span className="text-emerald-400">Continuous 24/7/365</span>
+                    <span>Emergency help:</span>
+                    <span className="text-emerald-400">All day, every day</span>
                   </div>
                   <div className="flex items-center justify-between">
-                    <span>Administrative Support:</span>
-                    <span className="text-zinc-200">09:00 - 18:00 IST (Mon-Sat)</span>
+                    <span>Other help:</span>
+                    <span className="text-zinc-200">9am - 6pm India time, Monday to Saturday</span>
                   </div>
                   <div className="flex items-center justify-between">
-                    <span>Hospital API Onboarding:</span>
-                    <span className="text-zinc-200">24/7 On-Call Escalation</span>
+                    <span>Hospital setup help:</span>
+                    <span className="text-zinc-200">Help is here all day, every day</span>
                   </div>
                 </div>
               </div>
@@ -220,28 +199,25 @@ export const ContactPage = () => {
                   <Mail className="h-5 w-5 text-rose-400" />
                 </div>
 
-                <h3 className="text-lg font-light text-white tracking-tight mb-2">
-                  Secure Email Corridors
-                </h3>
+                <h2 className="text-lg font-light text-white tracking-tight mb-2">
+                  Email us
+                </h2>
 
                 <div className="space-y-2 text-xs font-mono text-zinc-400">
                   <p>
-                    <span className="text-zinc-500">Dispatch:</span>{' '}
-                    <a href="mailto:dispatch@resq.gov.in" className="text-rose-300 hover:underline">
-                      dispatch@resq.gov.in
+                    <span className="text-zinc-400">General support:</span>{' '}
+                    <a href="mailto:support@resq.example" className="text-rose-300 hover:underline">
+                      support@resq.example
                     </a>
                   </p>
                   <p>
-                    <span className="text-zinc-500">Operations:</span>{' '}
-                    <a href="mailto:operations@resq.local" className="text-zinc-200 hover:underline">
-                      operations@resq.local
+                    <span className="text-zinc-400">Grievance Officer (DPDP/IT Rules):</span>{' '}
+                    <a href="mailto:grievance-officer@resq.example" className="text-zinc-200 hover:underline">
+                      grievance-officer@resq.example
                     </a>
                   </p>
-                  <p>
-                    <span className="text-zinc-500">Governance:</span>{' '}
-                    <a href="mailto:governance@resq.local" className="text-zinc-200 hover:underline">
-                      governance@resq.local
-                    </a>
+                  <p className="text-[11px] text-zinc-400 font-sans pt-1">
+                    For life-threatening emergencies, call India&apos;s official emergency helpline <strong>112</strong> directly.
                   </p>
                 </div>
               </div>
@@ -254,29 +230,26 @@ export const ContactPage = () => {
                 
                 {/* Submitted Toast / Card */}
                 {submittedTicket ? (
-                  <motion.div
-                    initial={{ opacity: 0, scale: 0.96 }}
-                    animate={{ opacity: 1, scale: 1 }}
-                    className="p-8 sm:p-10 text-center"
-                  >
+                  <div className="page-enter p-8 sm:p-10 text-center">
                     <div className="h-16 w-16 rounded-full bg-emerald-500/10 border border-emerald-500/30 flex items-center justify-center text-emerald-400 mx-auto mb-6">
                       <ShieldCheck className="h-8 w-8" />
                     </div>
 
-                    <p className="overline text-emerald-400 mb-2">Transmission Logged</p>
-                    <h3 className="text-2xl sm:text-3xl font-light text-white tracking-tight mb-3">
-                      Inquiry Transmitted to NOC Desk
-                    </h3>
+                    <p className="overline text-emerald-400 mb-2">Message sent</p>
+                    <h2 className="text-2xl sm:text-3xl font-light text-white tracking-tight mb-3">
+                      Your message was sent
+                    </h2>
 
                     <p className="text-sm text-zinc-300 leading-relaxed font-light max-w-md mx-auto mb-6">
-                      Your operational inquiry has been registered under reference{' '}
-                      <span className="font-mono text-rose-400 font-bold">{submittedTicket}</span>. A duty dispatch officer will review your ticket and reply within 2 business hours.
+                      Your message number is{' '}
+                      <span className="font-mono text-rose-400 font-bold">{submittedTicket}</span>
+                      . Our team will read it and reply within 2 work hours.
                     </p>
 
                     <div className="p-4 rounded-xl bg-white/[0.02] border border-white/[0.06] text-xs font-mono text-zinc-400 max-w-sm mx-auto mb-8">
-                      <span>Status: In Dispatch Queue</span>
+                      <span>Message status: Waiting for a reply</span>
                       <span className="mx-2">•</span>
-                      <span>SLA: &lt; 120 Minutes</span>
+                      <span>Reply: within 2 hours</span>
                     </div>
 
                     <button
@@ -284,26 +257,26 @@ export const ContactPage = () => {
                       onClick={() => setSubmittedTicket(null)}
                       className="inline-flex items-center gap-2 px-6 py-3 rounded-xl text-xs font-semibold text-zinc-300 hover:text-white bg-white/[0.04] hover:bg-white/[0.08] border border-white/10 transition-all cursor-pointer"
                     >
-                      <span>Transmit Another Message</span>
+                      <span>Send another message</span>
                     </button>
-                  </motion.div>
+                  </div>
                 ) : (
                   <form onSubmit={handleSubmit} className="space-y-6">
                     <div>
-                      <p className="overline text-rose-400 mb-2">Direct Intake Form</p>
+                      <p className="overline text-rose-400 mb-2">Contact form</p>
                       <h2 className="text-2xl sm:text-3xl font-light text-white tracking-tight mb-2">
-                        Reach Network Operations
+                        Send us a message
                       </h2>
                       <p className="text-xs sm:text-sm text-zinc-400 font-light leading-relaxed">
-                        For institutional onboarding, telemetry API support, or municipal integration inquiries.
+                        Ask about joining ResQ, using its tools, or getting help.
                       </p>
                     </div>
 
                     {/* Inquiry Type Chips */}
                     <div>
-                      <label className="block text-xs font-mono uppercase tracking-wider text-zinc-400 mb-3">
-                        Inquiry Category
-                      </label>
+                      <p className="block text-xs font-mono uppercase tracking-wider text-zinc-400 mb-3">
+                        What do you need help with?
+                      </p>
                       <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
                         {(
                           [
@@ -323,7 +296,12 @@ export const ContactPage = () => {
                                 : 'bg-white/[0.02] text-zinc-400 border-white/5 hover:text-white'
                             }`}
                           >
-                            {type}
+                            {{
+                              'General Inquiry': 'Something else',
+                              'Technical & Telemetry Support': 'Help using ResQ',
+                              'Hospital & Fleet Partnership': 'Join as a hospital or ambulance service',
+                              'Media & Security Governance': 'Press or account safety',
+                            }[type]}
                           </button>
                         ))}
                       </div>
@@ -332,30 +310,32 @@ export const ContactPage = () => {
                     {/* Full Name & Email */}
                     <div className="grid grid-cols-1 sm:grid-cols-2 gap-5">
                       <div>
-                        <label className="block text-xs font-mono uppercase tracking-wider text-zinc-400 mb-2">
-                          Your Full Name
+                        <label htmlFor="contact-fullname" className="block text-xs font-mono uppercase tracking-wider text-zinc-400 mb-2">
+                          Your name
                         </label>
                         <input
+                          id="contact-fullname"
                           required
                           type="text"
                           value={formData.fullName}
                           onChange={(e) => update('fullName', e.target.value)}
-                          placeholder="e.g. Dr. Siddharth Verma"
-                          className="w-full h-12 px-4 rounded-xl bg-white/[0.03] border border-white/10 focus:border-rose-500 focus:ring-2 focus:ring-rose-500/10 text-white text-sm outline-none transition-all placeholder:text-zinc-600"
+                          placeholder="e.g. Sam Patel"
+                          className="w-full h-12 px-4 rounded-xl bg-white/[0.03] border border-white/10 focus:border-rose-500 focus:ring-2 focus:ring-rose-500/10 text-white text-sm outline-none transition-all placeholder:text-zinc-400"
                         />
                       </div>
 
                       <div>
-                        <label className="block text-xs font-mono uppercase tracking-wider text-zinc-400 mb-2">
-                          Official Email Address
+                        <label htmlFor="contact-email" className="block text-xs font-mono uppercase tracking-wider text-zinc-400 mb-2">
+                          Email
                         </label>
                         <input
+                          id="contact-email"
                           required
                           type="email"
                           value={formData.email}
                           onChange={(e) => update('email', e.target.value)}
-                          placeholder="you@institution.org"
-                          className="w-full h-12 px-4 rounded-xl bg-white/[0.03] border border-white/10 focus:border-rose-500 focus:ring-2 focus:ring-rose-500/10 text-white text-sm outline-none transition-all placeholder:text-zinc-600"
+                          placeholder="you@example.com"
+                          className="w-full h-12 px-4 rounded-xl bg-white/[0.03] border border-white/10 focus:border-rose-500 focus:ring-2 focus:ring-rose-500/10 text-white text-sm outline-none transition-all placeholder:text-zinc-400"
                         />
                       </div>
                     </div>
@@ -363,46 +343,49 @@ export const ContactPage = () => {
                     {/* Organization / Department & Priority */}
                     <div className="grid grid-cols-1 sm:grid-cols-2 gap-5">
                       <div>
-                        <label className="block text-xs font-mono uppercase tracking-wider text-zinc-400 mb-2">
-                          Organization / Facility
+                        <label htmlFor="contact-organization" className="block text-xs font-mono uppercase tracking-wider text-zinc-400 mb-2">
+                          Hospital or group (if any)
                         </label>
                         <input
+                          id="contact-organization"
                           type="text"
                           value={formData.organization}
                           onChange={(e) => update('organization', e.target.value)}
-                          placeholder="e.g. Apex Trauma Center / Private Fleet"
-                          className="w-full h-12 px-4 rounded-xl bg-white/[0.03] border border-white/10 focus:border-rose-500 focus:ring-2 focus:ring-rose-500/10 text-white text-sm outline-none transition-all placeholder:text-zinc-600"
+                          placeholder="e.g. City Care Hospital"
+                          className="w-full h-12 px-4 rounded-xl bg-white/[0.03] border border-white/10 focus:border-rose-500 focus:ring-2 focus:ring-rose-500/10 text-white text-sm outline-none transition-all placeholder:text-zinc-400"
                         />
                       </div>
 
                       <div>
-                        <label className="block text-xs font-mono uppercase tracking-wider text-zinc-400 mb-2">
-                          Operational Priority
+                        <label htmlFor="contact-priority" className="block text-xs font-mono uppercase tracking-wider text-zinc-400 mb-2">
+                          How urgent is this?
                         </label>
                         <select
+                          id="contact-priority"
                           value={formData.priority}
                           onChange={(e) => update('priority', e.target.value as PriorityLevel)}
                           className="w-full h-12 px-4 rounded-xl bg-zinc-900 border border-white/10 focus:border-rose-500 text-white text-sm outline-none transition-all cursor-pointer"
                         >
-                          <option value="Normal">Normal — Standard Inquiry</option>
-                          <option value="High Operational">High — Integration / Onboarding</option>
-                          <option value="Critical System Bug">Critical — Telemetry Incident</option>
+                          <option value="Normal">Normal — general question</option>
+                          <option value="High Operational">High — joining or setup</option>
+                          <option value="Critical System Bug">Very urgent — ResQ problem</option>
                         </select>
                       </div>
                     </div>
 
                     {/* Detailed Message */}
                     <div>
-                      <label className="block text-xs font-mono uppercase tracking-wider text-zinc-400 mb-2">
-                        Operational Message / Query
+                      <label htmlFor="contact-message" className="block text-xs font-mono uppercase tracking-wider text-zinc-400 mb-2">
+                        Your message
                       </label>
                       <textarea
+                        id="contact-message"
                         required
                         rows={5}
                         value={formData.message}
                         onChange={(e) => update('message', e.target.value)}
-                        placeholder="Detail your request, facility specifications, or technical telemetry requirements…"
-                        className="w-full p-4 rounded-xl bg-white/[0.03] border border-white/10 focus:border-rose-500 focus:ring-2 focus:ring-rose-500/10 text-white text-sm outline-none transition-all placeholder:text-zinc-600 resize-none"
+                        placeholder="Tell us what you need help with..."
+                        className="w-full p-4 rounded-xl bg-white/[0.03] border border-white/10 focus:border-rose-500 focus:ring-2 focus:ring-rose-500/10 text-white text-sm outline-none transition-all placeholder:text-zinc-400 resize-none"
                       />
                     </div>
 
@@ -416,19 +399,24 @@ export const ContactPage = () => {
                         {isSubmitting ? (
                           <>
                             <Loader2 className="h-4 w-4 animate-spin" />
-                            <span>Transmitting to Operations Desk…</span>
+                            <span>Sending message…</span>
                           </>
                         ) : (
                           <>
                             <Send className="h-4 w-4" />
-                            <span>Transmit Operational Inquiry</span>
+                            <span>Send message</span>
                           </>
                         )}
                       </button>
                     </div>
 
-                    <p className="text-center text-[11px] font-mono text-zinc-500">
-                      Standard transmission encryption: TLS 1.3 / AES-256
+                    {submitError && (
+                      <p role="alert" className="rounded-xl border border-rose-500/30 bg-rose-500/10 px-4 py-3 text-xs text-rose-200">
+                        {submitError}
+                      </p>
+                    )}
+                    <p className="text-center text-[11px] font-mono text-zinc-400">
+                      Submissions are saved to our support and grievance queue for review.
                     </p>
                   </form>
                 )}

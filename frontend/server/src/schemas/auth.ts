@@ -80,7 +80,7 @@ export const ambulanceDriverRegistrationSchema = z.object({
     ...data,
     fullName: resolvedFullName,
     licenseNumber: resolvedLicense,
-    providerId: resolvedProviderId,
+    providerId: resolvedProviderId || undefined,
     assignedAmbulanceId: resolvedAmbulanceId,
   };
 }).superRefine((data, ctx) => {
@@ -90,18 +90,56 @@ export const ambulanceDriverRegistrationSchema = z.object({
   if (!data.licenseNumber || data.licenseNumber.length < 3) {
     ctx.addIssue({ code: z.ZodIssueCode.custom, message: 'License number is required and must be at least 3 characters', path: ['licenseNumber'] });
   }
-  if (!data.providerId || !/^[0-9a-fA-F]{24}$/.test(data.providerId)) {
-    ctx.addIssue({ code: z.ZodIssueCode.custom, message: 'Provider ID is required and must be a 24-character hex ID', path: ['providerId'] });
-  }
 });
 export const loginSchema = z.object({
   email: z.string().trim().email().transform((value) => value.toLowerCase()),
   password: z.string().min(1).max(128),
-  roleHint: z.enum(['USER', 'HOSPITAL', 'AMBULANCE_PROVIDER', 'AMBULANCE_DRIVER']).optional(),
+  roleHint: z.enum(['USER', 'HOSPITAL', 'AMBULANCE_DRIVER']).optional(),
 });
+
+const staffPassword = z.string()
+  .min(12, 'Password must be at least 12 characters long.')
+  .max(128)
+  .regex(/[A-Za-z]/, 'Password must contain a letter.')
+  .regex(/[0-9]/, 'Password must contain a number.');
+
+export const hospitalStaffLoginSchema = z.object({
+  hospitalRegistrationNumber: z.string().trim().min(2).max(80),
+  email: z.string().trim().email().max(160).transform((value) => value.toLowerCase()),
+  password: z.string().min(1).max(128),
+}).strict();
+
+export const hospitalStaffActivationSchema = z.object({
+  token: z.string().min(32).max(256),
+  password: staffPassword,
+}).strict();
+
+export const hospitalStaffForgotPasswordSchema = z.object({
+  hospitalRegistrationNumber: z.string().trim().min(2).max(80),
+  email: z.string().trim().email().max(160).transform((value) => value.toLowerCase()),
+}).strict();
+
+export const hospitalStaffResetPasswordSchema = z.object({
+  token: z.string().min(32).max(256),
+  password: staffPassword,
+}).strict();
+
+export const hospitalStaffMfaVerifyLoginSchema = z.object({
+  mfaToken: z.string().min(20).max(4096),
+  code: z.string().trim().min(6).max(128),
+}).strict();
+
+export const hospitalStaffMfaConfirmSchema = z.object({
+  code: z.string().trim().regex(/^\d{6}$/),
+}).strict();
+
+export const hospitalStaffMfaDisableSchema = z.object({
+  password: z.string().min(1).max(128),
+  code: z.string().trim().min(6).max(128),
+}).strict();
 export const socialAuthSchema = z.object({
   credential: z.string().min(20).max(10000),
-  roleHint: z.enum(['USER', 'AMBULANCE_PROVIDER']).optional(),
+  roleHint: z.enum(['USER']).optional(),
 });
 export const providerProfileSchema = z.object({
   name: z.string().trim().min(2).max(100),
@@ -132,12 +170,24 @@ export const forgotPasswordSchema = z.object({
   email: z.string().trim().email('Invalid email address').transform((v) => v.toLowerCase()),
 });
 
-export const resetPasswordSchema = z.object({
-  token: z.string().min(64, 'Reset token is required').max(128),
-  password: z.string().min(8, 'Password must be at least 8 characters').max(128),
+export const verifyResetOtpSchema = z.object({
+  email: z.string().trim().email('Invalid email address').transform((v) => v.toLowerCase()),
+  otp: z.string().trim().regex(/^\d{6}$/, 'Verification code must be a 6-digit number'),
 });
 
+export const resetPasswordSchema = z.object({
+  token: z.string().min(64).max(128).optional(),
+  resetSessionToken: z.string().min(64).max(128).optional(),
+  email: z.string().trim().email('Invalid email address').transform((v) => v.toLowerCase()).optional(),
+  otp: z.string().trim().regex(/^\d{6}$/, 'Verification code must be a 6-digit number').optional(),
+  password: z.string().min(8, 'Password must be at least 8 characters').max(128),
+}).refine(
+  (data) => Boolean(data.resetSessionToken || (data.email && data.otp) || data.token),
+  { message: 'A valid verification code or reset session is required' },
+);
+
 export type ForgotPasswordInput = z.infer<typeof forgotPasswordSchema>;
+export type VerifyResetOtpInput = z.infer<typeof verifyResetOtpSchema>;
 export type ResetPasswordInput = z.infer<typeof resetPasswordSchema>;
 export const userProfileUpdateSchema = z.object({
   name: z.string().trim().min(2).max(100).optional(),
@@ -146,8 +196,8 @@ export const userProfileUpdateSchema = z.object({
   city: z.string().trim().max(100).optional(),
   state: z.string().trim().max(100).optional(),
   country: z.string().trim().max(100).optional(),
-  latitude: z.number().finite().min(-90).max(90).optional(),
-  longitude: z.number().finite().min(-180).max(180).optional(),
+  latitude: z.preprocess((value) => value === null ? undefined : value, z.number().finite().min(-90).max(90).optional()),
+  longitude: z.preprocess((value) => value === null ? undefined : value, z.number().finite().min(-180).max(180).optional()),
 }).strict();
 
 export type UserRegistrationInput = z.infer<typeof userRegistrationSchema>;

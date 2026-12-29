@@ -1,44 +1,43 @@
-import { StrictMode, useEffect } from 'react'
-import { createRoot } from 'react-dom/client'
-import './index.css'
-import App from './App.tsx'
-import { ErrorBoundary } from './components/common/ErrorBoundary'
-import Lenis from 'lenis'
+import { StrictMode } from 'react';
+import { createRoot } from 'react-dom/client';
+import './index.css';
+import App from './App.tsx';
+import { ErrorBoundary } from './components/common/ErrorBoundary';
+import { preloadInitialPortal } from './routes/portalLoader';
 
-// ─── Lenis smooth scrolling ───────────────────────────────────────────────────
-const LenisWrapper = ({ children }: { children: React.ReactNode }) => {
-  useEffect(() => {
-    const lenis = new Lenis({
-      duration: 1.1,
-      easing: (t: number) => Math.min(1, 1.001 - Math.pow(2, -10 * t)),
-      smoothWheel: true,
-    })
+const GOOGLE_FONTS_HREF =
+  'https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap';
 
-    function raf(time: number) {
-      lenis.raf(time)
-      requestAnimationFrame(raf)
+const bootstrap = async () => {
+  if (typeof window !== 'undefined') {
+    await preloadInitialPortal(window.location.pathname);
+
+    // Defer optional webfont stylesheet until after initial paint so LCP never waits on fonts
+    const attachFonts = () => {
+      if (document.querySelector(`link[rel="stylesheet"][href="${GOOGLE_FONTS_HREF}"]`)) return;
+      const link = document.createElement('link');
+      link.rel = 'stylesheet';
+      link.href = GOOGLE_FONTS_HREF;
+      document.head.appendChild(link);
+    };
+
+    if (document.readyState === 'complete') {
+      window.setTimeout(attachFonts, 250);
+    } else {
+      window.addEventListener('load', () => window.setTimeout(attachFonts, 250), { once: true });
     }
+  }
 
-    const rafId = requestAnimationFrame(raf)
-
-    return () => {
-      cancelAnimationFrame(rafId)
-      lenis.destroy()
-    }
-  }, [])
-
-  return <>{children}</>
-}
-
-createRoot(document.getElementById('root')!).render(
-  <StrictMode>
-    <ErrorBoundary
-      fallbackTitle="Application Error"
-      fallbackDescription="ResQ encountered a startup or layout problem. You can reload the application."
-    >
-      <LenisWrapper>
+  createRoot(document.getElementById('root')!).render(
+    <StrictMode>
+      <ErrorBoundary
+        fallbackTitle="Application Error"
+        fallbackDescription="ResQ encountered a startup or layout problem. You can reload the application."
+      >
         <App />
-      </LenisWrapper>
-    </ErrorBoundary>
-  </StrictMode>,
-)
+      </ErrorBoundary>
+    </StrictMode>,
+  );
+};
+
+void bootstrap();

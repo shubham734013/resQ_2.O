@@ -1,6 +1,6 @@
 /* eslint-disable react-hooks/set-state-in-effect */
 import { useEffect, useState, type ReactNode } from 'react';
-import { useLocation } from 'react-router-dom';
+import { Link, useLocation } from 'react-router-dom';
 import {
   Ambulance,
   Building2,
@@ -14,6 +14,8 @@ import {
   Layers,
   Activity,
   BedDouble,
+  Minus,
+  Plus,
 } from 'lucide-react';
 import type { HospitalProfileUpdate } from '../services/hospitalApi';
 import { StatusBadge } from '../components/common/StatusBadge';
@@ -37,18 +39,25 @@ import {
   useHospitalServicesMutation,
   useHospitalAmbulance,
 } from '../hooks/useHospitalManagement';
-import type { HospitalEmergencyStatus, HospitalEmergencySummary } from '../types/hospitalManagement';
-import { MapView, darkMapStyle } from '../components/map/MapView';
+import type { HospitalEmergencyStatus } from '../types/hospitalManagement';
+import { MapView } from '../components/map/MapView';
+import { darkMapStyle } from '../components/map/darkMapStyle';
 import { LiveAmbulanceTracking } from '../components/LiveAmbulanceTracking';
 import { IncomingAmbulanceAlertPanel } from '../components/hospital/IncomingAmbulanceAlertPanel';
 import { HospitalCoordinationInbox } from '../components/hospital/HospitalCoordinationInbox';
 
 const wrap = 'mx-auto w-full max-w-7xl px-4 py-8 sm:px-6 lg:px-8 space-y-8';
 const box = 'rounded-2xl border border-white/10 bg-white/[0.03] backdrop-blur-xl shadow-xl';
+const formatResourceLabel = (key: string) => key
+  .replace(/([A-Z]+)([A-Z][a-z])/g, '$1 $2')
+  .replace(/([a-z0-9])([A-Z])/g, '$1 $2')
+  .replace(/[_-]+/g, ' ')
+  .replace(/\bicu\b/gi, 'ICU')
+  .replace(/\b\w/g, (letter) => letter.toUpperCase());
 
 const ErrorState = ({ retry }: { retry: () => void }) => (
   <div className="flex items-center justify-between gap-4 rounded-xl border border-rose-500/20 bg-rose-500/10 p-4 text-xs text-rose-300">
-    <span>Unable to load hospital operations data.</span>
+    <span>Could not load hospital data.</span>
     <button
       type="button"
       onClick={retry}
@@ -61,15 +70,15 @@ const ErrorState = ({ retry }: { retry: () => void }) => (
 );
 
 const Loading = () => (
-  <div className="p-12 text-center text-xs font-mono text-zinc-500 flex items-center justify-center gap-2">
+  <div className="p-12 text-center text-xs font-mono text-zinc-400 flex items-center justify-center gap-2">
     <Loader2 className="h-4 w-4 animate-spin text-rose-500" />
-    <span>Loading hospital telemetry…</span>
+    <span>Loading hospital data…</span>
   </div>
 );
 
 const Freshness = ({ value }: { value?: string }) => (
-  <p className="text-[11px] font-mono text-zinc-500">
-    {value ? `Updated ${new Date(value).toLocaleTimeString()}` : 'Live Telemetry'}
+  <p className="text-[11px] font-mono text-zinc-400">
+    {value ? `Updated ${new Date(value).toLocaleTimeString()}` : 'Live updates'}
   </p>
 );
 
@@ -92,9 +101,9 @@ const PageShell = ({ children }: { children: ReactNode }) => (
 
 const availabilityLabel: Record<string, string> = {
   AVAILABLE: 'Available',
-  LIMITED: 'Limited Capacity',
+  LIMITED: 'Some beds open',
   UNAVAILABLE: 'Unavailable',
-  UNKNOWN: 'Standby',
+  UNKNOWN: 'Waiting',
 };
 
 const statusVariant = (value: string): 'verified' | 'waitTime' | 'neutral' =>
@@ -103,11 +112,12 @@ const statusVariant = (value: string): 'verified' | 'waitTime' | 'neutral' =>
     : value === 'UNAVAILABLE' || value === 'CANCELLED' || value === 'REJECTED'
     ? 'neutral'
     : 'waitTime';
+const statusLabel = (value: string) => value.replaceAll('_', ' ').toLowerCase().replace(/\b\w/g, (letter) => letter.toUpperCase());
 
 export const HospitalPage = ({
   tab,
 }: {
-  tab?: 'overview' | 'requests' | 'patients' | 'ambulances' | 'services' | 'profile' | 'emergency' | 'availability';
+  tab?: 'overview' | 'requests' | 'patients' | 'ambulances' | 'profile' | 'emergency' | 'availability';
 } = {}) => {
   const location = useLocation();
   const path = location.pathname;
@@ -124,7 +134,7 @@ export const HospitalPage = ({
   if (tab === 'requests' || path === '/hospital/requests' || path === '/hospital/emergencies') return <HospitalEmergenciesPage />;
   if (tab === 'patients' || path === '/hospital/patients') return <HospitalPatientsPage />;
   if (tab === 'ambulances' || path === '/hospital/ambulances') return <HospitalAmbulancesPage />;
-  if (tab === 'services' || tab === 'availability' || path === '/hospital/services' || path === '/hospital/resources' || path === '/hospital/availability') return <HospitalResourcesPage />;
+  if (tab === 'availability' || path === '/hospital/resources' || path === '/hospital/availability') return <HospitalResourcesPage />;
   if (tab === 'profile' || path === '/hospital/profile') return <HospitalProfilePage />;
   return <HospitalOverviewPage />;
 };
@@ -143,10 +153,10 @@ const HospitalOverviewPage = () => {
   if (!p) return <PageShell><ErrorState retry={() => void profile.refetch()} /></PageShell>;
 
   const metrics = [
-    { label: 'Emergency Availability', value: availabilityLabel[p.emergencyAvailability] ?? p.emergencyAvailability, icon: CircleAlert, color: 'text-emerald-400' },
-    { label: 'Active Queue Requests', value: emergencies.data?.pagination.total ?? 0, icon: Activity, color: 'text-rose-400' },
-    { label: 'Coordinated Inpatients', value: patients.data?.pagination.total ?? 0, icon: UserRound, color: 'text-blue-400' },
-    { label: 'Linked Ambulances', value: ambulances.data?.pagination.total ?? 0, icon: Ambulance, color: 'text-purple-400' },
+    { label: 'Emergency care', value: availabilityLabel[p.emergencyAvailability] ?? p.emergencyAvailability, icon: CircleAlert, color: 'text-emerald-400' },
+    { label: 'Open requests', value: emergencies.data?.pagination.total ?? 0, icon: Activity, color: 'text-rose-400' },
+    { label: 'Patients', value: patients.data?.pagination.total ?? 0, icon: UserRound, color: 'text-blue-400' },
+    { label: 'Ambulances', value: ambulances.data?.pagination.total ?? 0, icon: Ambulance, color: 'text-purple-400' },
   ];
 
   return (
@@ -154,15 +164,15 @@ const HospitalOverviewPage = () => {
       <div className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between border-b border-white/10 pb-6">
         <div>
           <div className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-rose-500/10 border border-rose-500/20 text-[10px] font-mono font-bold text-rose-300 uppercase tracking-wider mb-1">
-            <span className="h-1.5 w-1.5 rounded-full bg-rose-500 animate-pulse" />
-            <span>Operational Command Hub</span>
+            <span className="h-1.5 w-1.5 rounded-full bg-rose-500" />
+            <span>Hospital home</span>
           </div>
           <h1 className="text-2xl sm:text-3xl font-light text-zinc-100 tracking-tight">{p.name}</h1>
           <p className="mt-1 text-xs text-zinc-400 font-light">
-            {p.address ?? 'Jaipur metropolitan jurisdiction'}{p.city ? `, ${p.city}` : ''}
+            {[p.address, p.city].filter(Boolean).join(', ') || 'Location unavailable'}
           </p>
         </div>
-        <StatusBadge variant={statusVariant(p.verificationStatus)} label={p.verificationStatus} />
+        <StatusBadge variant={statusVariant(p.verificationStatus)} label={statusLabel(p.verificationStatus)} />
       </div>
 
       <div className="mt-6"><HospitalCoordinationInbox /></div>
@@ -193,7 +203,7 @@ const HospitalOverviewPage = () => {
       <div className="mt-6 grid gap-6 lg:grid-cols-2">
         <section className={box}>
           <header className="border-b border-white/10 p-5 flex items-center justify-between">
-            <h3 className="font-medium text-sm text-zinc-100">Live Intake Feed</h3>
+            <h2 className="font-medium text-sm text-zinc-100">New emergency requests</h2>
             <Freshness value={p.updatedAt} />
           </header>
           {emergencies.isError ? (
@@ -208,31 +218,31 @@ const HospitalOverviewPage = () => {
                         <span className="font-mono text-zinc-400 mr-2">{e.requestCode}</span>
                         {e.situationType}
                       </p>
-                      <p className="mt-1 text-xs text-zinc-400 font-light">{e.location ?? 'Pickup coordinates transmitted'}</p>
+                      <p className="mt-1 text-xs text-zinc-400 font-light">{e.location ?? 'Pickup location shared'}</p>
                     </div>
-                    <StatusBadge variant={statusVariant(e.status)} label={e.status} />
+                    <StatusBadge variant={statusVariant(e.status)} label={statusLabel(e.status)} />
                   </div>
-                  <p className="mt-2 text-[11px] font-mono text-zinc-500">
-                    Received {new Date(e.reportedAt).toLocaleTimeString()}{e.etaMinutes !== undefined ? ` · ETA ${e.etaMinutes} min` : ''}
+                  <p className="mt-2 text-[11px] font-mono text-zinc-400">
+                    Received {new Date(e.reportedAt).toLocaleTimeString()}{e.etaMinutes !== undefined ? ` · About ${e.etaMinutes} min away` : ''}
                   </p>
                 </div>
               ))}
             </div>
           ) : (
-            <p className="p-8 text-center text-xs font-mono text-zinc-500">No incoming emergency requests in intake.</p>
+            <p className="p-8 text-center text-xs font-mono text-zinc-400">No new emergency requests.</p>
           )}
         </section>
 
         <section className={box}>
           <header className="border-b border-white/10 p-5 flex items-center justify-between">
-            <h3 className="font-medium text-sm text-zinc-100">Active Department Resources</h3>
+            <h2 className="font-medium text-sm text-zinc-100">Available resources</h2>
             <Freshness value={p.updatedAt} />
           </header>
           {Object.keys(p.resourceSummary).length ? (
             <div className="divide-y divide-white/[0.06]">
               {Object.entries(p.resourceSummary).map(([key, value]) => (
                 <div key={key} className="flex items-center justify-between p-4 hover:bg-white/[0.02] transition text-xs">
-                  <span className="font-medium text-zinc-300 capitalize">{key.replace(/[_-]/g, ' ')}</span>
+                  <span className="font-medium text-zinc-300">{formatResourceLabel(key)}</span>
                   <span className="font-mono font-bold text-zinc-100 bg-white/[0.04] border border-white/10 px-2.5 py-1 rounded-lg">
                     {value}
                   </span>
@@ -240,7 +250,7 @@ const HospitalOverviewPage = () => {
               ))}
             </div>
           ) : (
-            <p className="p-8 text-center text-xs font-mono text-zinc-500">No resource telemetry configured.</p>
+            <p className="p-8 text-center text-xs font-mono text-zinc-400">No resources listed.</p>
           )}
         </section>
       </div>
@@ -258,7 +268,7 @@ const formatElapsed = (value: string): string => {
   return `${Math.floor(hours / 24)} d ago`;
 };
 
-/* ─── SECTION 2.A: EMERGENCY REQUESTS & COORDINATION KANBAN ──────────────── */
+/* ─── SECTION 2.A: EMERGENCY REQUESTS & COORDINATION ─────────────────────── */
 const HospitalEmergenciesPage = () => {
   const [page, setPage] = useState(1);
   const [status, setStatus] = useState('');
@@ -282,7 +292,8 @@ const HospitalEmergenciesPage = () => {
   const mutation = useHospitalEmergencyStatusMutation();
   const selectedDetail = useHospitalEmergency(selected ?? '');
   const items = q.data?.items ?? [];
-  const summaryData = summary.data ?? { RECEIVED: 0, REVIEWING: 0, PREPARING: 0, AMBULANCE_COORDINATION: 0, RESOLVED: 0, CANCELLED: 0 };
+  const summaryData = summary.data ?? { RECEIVED: 0, REVIEWING: 0, PREPARING: 0, AMBULANCE_COORDINATION: 0, RESOLVED: 0, CANCELLED: 0, patientsEnRouteByAmbulance: 0 };
+  const liveEmergencyCount = summaryData.RECEIVED + summaryData.REVIEWING + summaryData.PREPARING + summaryData.AMBULANCE_COORDINATION;
 
   const resetFilters = () => {
     setStatus('');
@@ -293,18 +304,32 @@ const HospitalEmergenciesPage = () => {
     setPage(1);
   };
 
-  // Group items by the 4 active kanban stages
-  const kanbanStages = [
-    { id: 'RECEIVED', label: 'New / Received', items: items.filter((i) => i.status === 'RECEIVED'), badgeColor: 'bg-amber-500/20 text-amber-300 border-amber-500/30' },
-    { id: 'REVIEWING', label: 'Reviewing', items: items.filter((i) => i.status === 'REVIEWING'), badgeColor: 'bg-blue-500/20 text-blue-300 border-blue-500/30' },
-    { id: 'PREPARING', label: 'Preparing Bay', items: items.filter((i) => i.status === 'PREPARING'), badgeColor: 'bg-rose-500/20 text-rose-300 border-rose-500/30' },
-    { id: 'AMBULANCE_COORDINATION', label: 'Ambulance Coordination', items: items.filter((i) => i.status === 'AMBULANCE_COORDINATION'), badgeColor: 'bg-purple-500/20 text-purple-300 border-purple-500/30' },
-  ];
-
   return (
     <PageShell>
       <div className="space-y-6">
         <HospitalCoordinationInbox />
+        <section className="grid gap-4 sm:grid-cols-2" aria-label="Live emergency totals">
+          <div className="rounded-2xl border border-white/10 bg-white/[0.03] p-5 shadow-xl">
+            <p className="text-xs font-mono uppercase tracking-wider text-zinc-400">Live emergency patients</p>
+            <p className="mt-2 text-3xl font-semibold text-zinc-100">
+              {summary.isLoading ? '…' : summary.isError ? '—' : liveEmergencyCount}
+            </p>
+          </div>
+          <div className="rounded-2xl border border-rose-500/20 bg-rose-500/[0.04] p-5 shadow-xl">
+            <p className="text-xs font-mono uppercase tracking-wider text-rose-300">Patients in an ambulance</p>
+            <p className="mt-2 text-3xl font-semibold text-zinc-100">
+              {summary.isLoading ? '…' : summary.isError ? '—' : summaryData.patientsEnRouteByAmbulance}
+            </p>
+          </div>
+          {summary.isError && (
+            <div role="alert" className="sm:col-span-2 flex items-center justify-between gap-3 rounded-xl border border-rose-500/20 bg-rose-500/10 px-4 py-3 text-xs text-rose-300">
+              <span>Could not load live patient counts.</span>
+              <button type="button" onClick={() => void summary.refetch()} className="font-semibold underline underline-offset-2">
+                Try again
+              </button>
+            </div>
+          )}
+        </section>
         <IncomingAmbulanceAlertPanel
           emergencies={items}
           onUpdateStatus={(id, status) => mutation.mutate({ id, status })}
@@ -313,70 +338,14 @@ const HospitalEmergenciesPage = () => {
           onRefresh={() => void q.refetch()}
         />
 
-        {/* 4-Column Stage Kanban Grid */}
-        <section aria-label="Kanban Coordination Columns" className="space-y-3">
-          <div className="flex items-center justify-between">
-            <h2 className="text-sm font-mono uppercase tracking-wider text-zinc-400">
-              Live Stage Coordination Board
-            </h2>
-            <span className="text-xs font-mono text-zinc-500">4 Operational Tiers</span>
-          </div>
-
-          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4">
-            {kanbanStages.map((stage) => (
-              <div
-                key={stage.id}
-                className="border border-white/5 bg-zinc-900/40 backdrop-blur-xl p-5 rounded-2xl space-y-3 shadow-xl"
-              >
-                <div className="flex items-center justify-between border-b border-white/[0.08] pb-3">
-                  <span className="text-xs font-medium text-zinc-200">{stage.label}</span>
-                  <span className={`px-2 py-0.5 rounded-full text-[10px] font-mono font-bold border ${stage.badgeColor}`}>
-                    {summaryData[stage.id as keyof HospitalEmergencySummary] ?? stage.items.length}
-                  </span>
-                </div>
-
-                <div className="space-y-2.5 min-h-[140px]">
-                  {stage.items.length === 0 ? (
-                    <div className="h-full flex items-center justify-center p-6 text-center text-xs font-mono text-zinc-600">
-                      Empty stage
-                    </div>
-                  ) : (
-                    stage.items.slice(0, 3).map((e) => (
-                      <div
-                        key={e.id}
-                        onClick={() => setSelected(e.id)}
-                        className={`p-3 rounded-xl border text-xs cursor-pointer transition-all ${
-                          selected === e.id
-                            ? 'border-rose-500/40 bg-rose-500/10 shadow-lg'
-                            : 'border-white/10 bg-white/[0.02] hover:border-white/20'
-                        }`}
-                      >
-                        <div className="flex items-center justify-between font-mono text-[11px]">
-                          <span className="text-zinc-200 font-bold">{e.requestCode}</span>
-                          <span className="text-zinc-500">{formatElapsed(e.reportedAt)}</span>
-                        </div>
-                        <p className="mt-1 text-zinc-300 font-medium truncate">{e.situationType}</p>
-                        <p className="mt-1 text-[11px] text-zinc-500 font-light truncate">{e.location ?? 'Jaipur Metro'}</p>
-                      </div>
-                    ))
-                  )}
-                </div>
-              </div>
-            ))}
-          </div>
-        </section>
-
         {/* Filter Controls & List Table Container */}
         <section className={box}>
           <header className="border-b border-white/10 p-6 space-y-4">
             <div className="flex flex-col gap-2 lg:flex-row lg:items-end lg:justify-between">
               <div>
-                <h2 className="text-lg font-light text-zinc-100 tracking-tight">Emergency Operations Queue</h2>
-                <p className="mt-1 text-xs text-zinc-400 font-light">
-                  Hospital-owned emergency intake, triage queues, and direct patient transit statuses.
-                </p>
+                <h1 className="text-lg font-light text-zinc-100 tracking-tight">Emergency requests</h1>
               </div>
-              <span className="text-xs font-mono text-zinc-500">
+              <span className="text-xs font-mono text-zinc-400">
                 {q.data ? `Updated ${formatElapsed(q.data.items[0]?.updatedAt ?? new Date().toISOString())}` : 'Synchronizing…'}
               </span>
             </div>
@@ -384,35 +353,37 @@ const HospitalEmergenciesPage = () => {
             {/* Dark glass search & filters */}
             <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-5">
               <div className="relative xl:col-span-2">
-                <Search className="pointer-events-none absolute left-3.5 top-3 h-4 w-4 text-zinc-500" />
+                <Search className="pointer-events-none absolute left-3.5 top-3 h-4 w-4 text-zinc-400" />
                 <input
+                  aria-label="Search by request code or patient"
                   value={search}
                   onChange={(e) => { setSearch(e.target.value); setPage(1); }}
-                  placeholder="Search request code or patient reference…"
-                  className="w-full bg-white/[0.04] border border-white/10 text-zinc-100 placeholder:text-zinc-500 rounded-xl py-2.5 pl-10 pr-4 text-xs outline-none focus:border-rose-500/40 transition"
+                  placeholder="Search by request code or patient"
+                  className="w-full bg-white/[0.04] border border-white/10 text-zinc-100 placeholder:text-zinc-400 rounded-xl py-2.5 pl-10 pr-4 text-xs outline-none focus:border-rose-500/40 transition"
                 />
               </div>
 
               <select
-                aria-label="Filter status"
+                aria-label="Filter by status"
                 value={status}
                 onChange={(e) => { setStatus(e.target.value); setPage(1); }}
                 className="rounded-xl border border-white/10 bg-zinc-900/90 text-zinc-300 px-3 py-2.5 text-xs outline-none focus:border-rose-500/40"
               >
-                <option value="">All Statuses</option>
+                <option value="">All statuses</option>
                 <option value="RECEIVED">Received</option>
                 <option value="REVIEWING">Reviewing</option>
                 <option value="PREPARING">Preparing</option>
-                <option value="AMBULANCE_COORDINATION">Ambulance Coordination</option>
+                <option value="AMBULANCE_COORDINATION">Ambulance on the way</option>
                 <option value="RESOLVED">Resolved</option>
                 <option value="CANCELLED">Cancelled</option>
               </select>
 
               <input
+                aria-label="Filter by emergency type"
                 value={situationType}
                 onChange={(e) => { setSituationType(e.target.value); setPage(1); }}
-                placeholder="Situation type (Trauma, Cardiac…)"
-                className="rounded-xl bg-white/[0.04] border border-white/10 px-3.5 py-2.5 text-xs text-zinc-100 placeholder:text-zinc-500 outline-none focus:border-rose-500/40"
+                placeholder="Emergency type, like injury or heart problem"
+                className="rounded-xl bg-white/[0.04] border border-white/10 px-3.5 py-2.5 text-xs text-zinc-100 placeholder:text-zinc-400 outline-none focus:border-rose-500/40"
               />
 
               <button
@@ -421,14 +392,14 @@ const HospitalEmergenciesPage = () => {
                 className="inline-flex items-center justify-center gap-2 rounded-xl border border-white/10 bg-white/[0.04] px-4 py-2.5 text-xs font-medium text-zinc-300 hover:text-white hover:bg-white/[0.08] transition cursor-pointer"
               >
                 <RefreshCw className="h-3.5 w-3.5 text-rose-400" />
-                <span>Reset Filters</span>
+                <span>Clear filters</span>
               </button>
             </div>
           </header>
 
           {mutation.isError && (
             <div className="border-b border-rose-500/20 bg-rose-500/10 px-5 py-3 text-xs text-rose-300" role="alert">
-              Status update could not be applied. Please retry.
+              Could not save the change. Try again.
             </div>
           )}
 
@@ -438,13 +409,13 @@ const HospitalEmergenciesPage = () => {
             <div className="p-6"><ErrorState retry={() => void q.refetch()} /></div>
           ) : items.length ? (
             <>
-              <div className="divide-y divide-white/[0.06]">
+              <div className="space-y-3 p-4 sm:p-5">
                 {items.map((e) => (
                   <EmergencyRow
                     key={e.id}
                     emergency={e}
                     selected={selected === e.id}
-                    onSelect={() => setSelected(e.id)}
+                    onSelect={() => setSelected((current) => current === e.id ? null : e.id)}
                     onStatus={(next) => mutation.mutate({ id: e.id, status: next })}
                     busy={mutation.isPending && mutation.variables?.id === e.id}
                   />
@@ -453,7 +424,7 @@ const HospitalEmergenciesPage = () => {
               <Pagination page={q.data?.pagination.page ?? 1} totalPages={q.data?.pagination.totalPages ?? 0} onPage={setPage} />
             </>
           ) : (
-            <p className="p-12 text-center text-xs font-mono text-zinc-500">No emergency requests match current filters.</p>
+            <p className="p-12 text-center text-xs font-mono text-zinc-400">No requests found. Try changing the filters.</p>
           )}
 
           {selected && (
@@ -503,45 +474,71 @@ const EmergencyDetail = ({
     <div className="border-t border-white/10 p-6 space-y-6 bg-zinc-950/60 backdrop-blur-xl">
       <div className="flex flex-col gap-2 sm:flex-row sm:items-start sm:justify-between">
         <div>
-          <p className="text-[10px] font-mono uppercase tracking-wider text-zinc-500">Operational Detail View</p>
-          <h3 className="mt-1 text-xl font-light text-zinc-100 font-mono">{emergency.requestCode}</h3>
+          <p className="text-[10px] font-mono uppercase tracking-wider text-zinc-400">Request details</p>
+          <h2 className="mt-1 text-xl font-light text-zinc-100 font-mono">{emergency.requestCode}</h2>
         </div>
-        <StatusBadge variant={statusVariant(emergency.status)} label={emergency.status} />
+        <StatusBadge variant={statusVariant(emergency.status)} label={statusLabel(emergency.status)} />
       </div>
 
-      <div className="grid gap-4 sm:grid-cols-3 bg-white/[0.02] border border-white/5 p-5 rounded-xl text-xs">
+      <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4 bg-white/[0.02] border border-white/5 p-5 rounded-xl text-xs">
         <div className="space-y-2 font-light">
-          <h4 className="font-semibold text-zinc-200">Incident Details</h4>
-          <p><span className="text-zinc-500">Situation:</span> <strong className="text-zinc-200">{emergency.situationType}</strong></p>
-          <p><span className="text-zinc-500">Reported:</span> {new Date(emergency.reportedAt).toLocaleString()}</p>
-          <p><span className="text-zinc-500">Time Elapsed:</span> {formatElapsed(emergency.reportedAt)}</p>
+          <h3 className="font-semibold text-zinc-200">Emergency details</h3>
+          <p><span className="text-zinc-400">Type:</span> <strong className="text-zinc-200">{emergency.situationType}</strong></p>
+          <p><span className="text-zinc-400">Reported:</span> {new Date(emergency.reportedAt).toLocaleString()}</p>
+          <p><span className="text-zinc-400">Time ago:</span> {formatElapsed(emergency.reportedAt)}</p>
         </div>
 
         <div className="space-y-2 font-light">
-          <h4 className="font-semibold text-zinc-200">Location Telemetry</h4>
-          <p className="truncate">{emergency.location ?? 'Jaipur Metropolitan'}</p>
+          <h3 className="font-semibold text-zinc-200">Patient details</h3>
+          <p className="text-zinc-200">{emergency.patientName || 'Patient details not available'}</p>
+          {emergency.patientPhone ? (
+            <a href={`tel:${emergency.patientPhone.replace(/[^0-9+]/g, '')}`} className="text-rose-300 hover:text-rose-200">
+              Call {emergency.patientPhone}
+            </a>
+          ) : (
+            <p className="text-zinc-400">Phone number not shared</p>
+          )}
+          {(emergency.patientAge !== undefined || emergency.patientGender) && (
+            <p className="text-zinc-400">
+              {[emergency.patientAge !== undefined ? `${emergency.patientAge} years` : null, emergency.patientGender || null]
+                .filter(Boolean)
+                .join(' · ')}
+            </p>
+          )}
+        </div>
+
+        <div className="space-y-2 font-light">
+          <h3 className="font-semibold text-zinc-200">Location</h3>
+          <p className="truncate">{emergency.location ?? 'Location unavailable'}</p>
           {hasCoordinates && (
             <p className="font-mono text-zinc-400">{emergency.latitude}, {emergency.longitude}</p>
           )}
-          <p><span className="text-zinc-500">Patient Ref:</span> {emergency.patientId ?? 'Anonymous / Walk-in'}</p>
         </div>
 
         <div className="space-y-2 font-light">
-          <h4 className="font-semibold text-zinc-200">Dispatch Coordination</h4>
-          <p><span className="text-zinc-500">Ambulance:</span> {emergency.ambulanceId ?? 'Auto-routing'}</p>
-          <p><span className="text-zinc-500">Driver:</span> {emergency.driverId ?? 'Awaiting dispatch'}</p>
-          <p><span className="text-zinc-500">ETA:</span> {emergency.etaMinutes !== undefined ? `${emergency.etaMinutes} min` : 'Standby'}</p>
+          <h3 className="font-semibold text-zinc-200">Ambulance</h3>
+          <p>{emergency.ambulanceRegistration ?? (emergency.ambulanceId ? 'Assigned, details not available' : 'Not assigned')}</p>
+          {emergency.ambulanceVehicleNumber && <p className="text-zinc-400">{emergency.ambulanceVehicleNumber}</p>}
+          {emergency.ambulanceType && <p className="text-zinc-400">{emergency.ambulanceType}</p>}
+          <p><span className="text-zinc-400">Driver:</span> {emergency.driverName ?? 'Not assigned'}</p>
+          {emergency.driverPhone && (
+            <a href={`tel:${emergency.driverPhone.replace(/[^0-9+]/g, '')}`} className="block text-rose-300 hover:text-rose-200">
+              Call driver: {emergency.driverPhone}
+            </a>
+          )}
+          {emergency.tripStatus && <p><span className="text-zinc-400">Trip:</span> {emergency.tripStatus.replace(/_/g, ' ')}</p>}
+          <p><span className="text-zinc-400">Arrival time:</span> {emergency.etaMinutes !== undefined ? `${emergency.etaMinutes} min` : 'Not known'}</p>
           {nextStatus && (
             <div className="pt-2">
               <button
                 type="button"
                 disabled={busy}
                 onClick={() => {
-                  if (window.confirm(`Move request to ${nextStatus}?`)) onStatus(nextStatus);
+                  if (window.confirm(`Move request to ${statusLabel(nextStatus)}?`)) onStatus(nextStatus);
                 }}
                 className="px-4 py-2 rounded-xl text-xs font-semibold bg-rose-600 hover:bg-rose-500 text-white shadow-md transition cursor-pointer disabled:opacity-50"
               >
-                {busy ? 'Updating…' : `Advance to ${nextStatus}`}
+                {busy ? 'Saving…' : `Set to ${statusLabel(nextStatus)}`}
               </button>
             </div>
           )}
@@ -556,7 +553,7 @@ const EmergencyDetail = ({
         <div className="overflow-hidden rounded-2xl border border-white/10 bg-zinc-950/80">
           <div className="flex items-center gap-2 border-b border-white/10 bg-zinc-900/60 px-4 py-2.5 text-xs font-mono text-zinc-300">
             <MapPinned className="h-4 w-4 text-rose-500" />
-            <span>Emergency Incident Coordinates &mdash; Google Maps Dark View</span>
+            <span>Emergency location</span>
           </div>
           <div className="h-64">
             <MapView
@@ -596,25 +593,45 @@ const EmergencyRow = ({
   const nextStatus = next[emergency.status];
 
   return (
-    <div className={`p-5 transition-all cursor-pointer ${selected ? 'bg-white/[0.04]' : 'hover:bg-white/[0.02]'}`}>
-      <button type="button" className="w-full text-left" onClick={onSelect} aria-expanded={selected}>
-        <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
-          <div className="min-w-0">
-            <p className="truncate text-sm font-medium text-zinc-100">
-              <span className="font-mono text-xs font-bold text-zinc-400 mr-2">{emergency.requestCode}</span>
-              {emergency.situationType}
-            </p>
-            <p className="mt-1 text-xs text-zinc-400 font-light truncate">{emergency.location ?? 'Jaipur metropolitan jurisdiction'}</p>
+    <article
+      className={`rounded-2xl border p-4 transition-all sm:p-5 ${
+        selected
+          ? 'border-rose-500/30 bg-rose-500/[0.04] shadow-lg shadow-rose-950/20'
+          : 'border-white/10 bg-white/[0.03] hover:border-white/20 hover:bg-white/[0.05]'
+      }`}
+    >
+      <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
+        <button
+          type="button"
+          className="min-w-0 flex-1 text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-rose-400 focus-visible:ring-offset-2 focus-visible:ring-offset-zinc-950 rounded-lg"
+          onClick={onSelect}
+          aria-expanded={selected}
+          aria-label={`${selected ? 'Hide' : 'Show'} details for request ${emergency.requestCode}`}
+        >
+          <div className="flex flex-wrap items-center gap-2">
+            <span className="rounded-md border border-white/10 bg-white/[0.06] px-2.5 py-1 font-mono text-xs font-bold text-zinc-200">
+              {emergency.requestCode}
+            </span>
+            <span className="text-sm font-semibold text-zinc-100">{emergency.situationType}</span>
           </div>
-          <div className="flex shrink-0 items-center gap-3">
-            <span className="text-xs font-mono text-zinc-500">{formatElapsed(emergency.reportedAt)}</span>
-            <StatusBadge variant={statusVariant(emergency.status)} label={emergency.status} />
-          </div>
+          <p className="mt-2 truncate text-xs text-zinc-400">{emergency.location ?? 'Location unavailable'}</p>
+          <p className="mt-1 truncate text-xs text-zinc-300">
+            {emergency.patientName || 'Patient details not available'}
+            {emergency.patientPhone ? ` · ${emergency.patientPhone}` : ''}
+            {emergency.ambulanceRegistration ? ` · Ambulance ${emergency.ambulanceRegistration}` : ''}
+          </p>
+          <span className="mt-3 inline-flex text-xs font-semibold text-rose-300">
+            {selected ? 'Hide details' : 'View details'}
+          </span>
+        </button>
+        <div className="flex shrink-0 flex-wrap items-center gap-2 sm:justify-end">
+          <span className="text-xs font-mono text-zinc-400">{formatElapsed(emergency.reportedAt)}</span>
+          <StatusBadge variant={statusVariant(emergency.status)} label={statusLabel(emergency.status)} />
         </div>
-      </button>
+      </div>
 
       {selected && (
-        <div className="mt-3.5 pt-3 border-t border-white/[0.08] flex flex-wrap items-center justify-between gap-3 text-xs">
+        <div className="mt-4 flex flex-wrap items-center justify-between gap-3 border-t border-white/[0.08] pt-4 text-xs">
           <div className="text-zinc-400 font-mono text-[11px]">
             <span>Reported {new Date(emergency.reportedAt).toLocaleTimeString()}</span>
             {emergency.etaMinutes !== undefined && <span className="ml-2 text-rose-300">· ETA {emergency.etaMinutes} min</span>}
@@ -624,16 +641,16 @@ const EmergencyRow = ({
               type="button"
               disabled={busy}
               onClick={() => {
-                if (window.confirm(`Advance to ${nextStatus}?`)) onStatus(nextStatus);
+                if (window.confirm(`Set status to ${statusLabel(nextStatus)}?`)) onStatus(nextStatus);
               }}
               className="px-3 py-1.5 rounded-lg text-xs font-semibold bg-rose-600 hover:bg-rose-500 text-white shadow-xs transition cursor-pointer disabled:opacity-50"
             >
-              {busy ? 'Updating…' : `Advance to ${nextStatus}`}
+              {busy ? 'Saving…' : `Set to ${statusLabel(nextStatus)}`}
             </button>
           )}
         </div>
       )}
-    </div>
+    </article>
   );
 };
 
@@ -643,15 +660,14 @@ const HospitalPatientsPage = () => {
   const [selected, setSelected] = useState<string | null>(null);
   const q = useHospitalPatients({ page, limit: 10 });
   const detail = useHospitalPatient(selected ?? '');
+  const emergencyDetail = useHospitalEmergency(detail.data?.emergencyId ?? '');
+  const cancelRequest = useHospitalEmergencyStatusMutation();
 
   return (
     <PageShell>
       <section className={box}>
         <header className="border-b border-white/10 p-6">
-          <h2 className="text-xl font-light text-zinc-100 tracking-tight">Patient Intake Coordination</h2>
-          <p className="mt-1 text-xs text-zinc-400 font-light">
-            Operational case telemetry and trauma arrival logs &mdash; zero unrestricted medical data.
-          </p>
+          <h1 className="text-xl font-light text-zinc-100 tracking-tight">Patients</h1>
         </header>
 
         {q.isLoading ? (
@@ -659,61 +675,184 @@ const HospitalPatientsPage = () => {
         ) : q.isError ? (
           <div className="p-6"><ErrorState retry={() => void q.refetch()} /></div>
         ) : q.data?.items.length ? (
-          <>
-            <div className="overflow-x-auto">
-              <table className="w-full min-w-[720px] text-left text-xs">
-                <thead className="bg-white/[0.02] border-b border-white/[0.08] text-[10px] font-mono uppercase tracking-wider text-zinc-500">
-                  <tr>
-                    <th className="px-6 py-3.5">Case ID</th>
-                    <th>Emergency Type</th>
-                    <th>Status</th>
-                    <th>ETA</th>
-                    <th>Received Timestamp</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-white/[0.06]">
-                  {q.data.items.map((p) => (
-                    <tr
-                      key={p.id}
-                      onClick={() => setSelected(p.id)}
-                      className={`cursor-pointer transition-all ${
-                        selected === p.id ? 'bg-white/[0.05]' : 'hover:bg-white/[0.02]'
-                      }`}
-                    >
-                      <td className="px-6 py-4 font-mono font-bold text-zinc-200">{p.caseId}</td>
-                      <td className="text-zinc-300 font-light">{p.emergencyType}</td>
-                      <td><StatusBadge variant={statusVariant(p.coordinationStatus)} label={p.coordinationStatus} /></td>
-                      <td className="font-mono text-zinc-300">{p.etaMinutes !== undefined ? `${p.etaMinutes} min` : '—'}</td>
-                      <td className="font-mono text-zinc-500">{new Date(p.receivedAt).toLocaleString()}</td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-            <Pagination page={q.data.pagination.page} totalPages={q.data.pagination.totalPages} onPage={setPage} />
-          </>
+          <div className="space-y-3 p-4 sm:p-5">
+            {q.data.items.map((p) => {
+              const isSelected = selected === p.id;
+              return (
+                <article
+                  key={p.id}
+                  className={`overflow-hidden rounded-xl border transition-colors ${
+                    isSelected
+                      ? 'border-rose-500/30 bg-rose-500/[0.04]'
+                      : 'border-white/10 bg-white/[0.02] hover:border-white/20 hover:bg-white/[0.04]'
+                  }`}
+                >
+                  <button
+                    type="button"
+                    aria-expanded={isSelected}
+                    aria-controls={isSelected ? `patient-details-${p.id}` : undefined}
+                    onClick={() => setSelected(isSelected ? null : p.id)}
+                    className="w-full p-4 text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-rose-400 sm:p-5"
+                  >
+                    <div className="flex flex-wrap items-start justify-between gap-3">
+                      <div className="min-w-0">
+                        <p className="font-mono text-sm font-bold text-zinc-100">{p.caseId}</p>
+                        <p className="mt-1 text-sm font-medium text-zinc-300">{p.emergencyType}</p>
+                      </div>
+                      <StatusBadge variant={statusVariant(p.coordinationStatus)} label={statusLabel(p.coordinationStatus)} />
+                    </div>
+                    <div className="mt-4 grid gap-3 border-t border-white/[0.08] pt-3 text-xs sm:grid-cols-2 lg:grid-cols-3">
+                      <div>
+                        <p className="text-[10px] font-mono uppercase tracking-wider text-zinc-400">ETA</p>
+                        <p className="mt-1 font-mono text-zinc-200">{p.etaMinutes !== undefined ? `${p.etaMinutes} min` : 'Not available'}</p>
+                      </div>
+                      <div>
+                        <p className="text-[10px] font-mono uppercase tracking-wider text-zinc-400">Received</p>
+                        <p className="mt-1 font-mono text-zinc-300">{new Date(p.receivedAt).toLocaleString()}</p>
+                      </div>
+                      <div className="flex items-end text-[11px] font-semibold text-rose-300 sm:col-span-2 lg:col-span-1 lg:justify-end">
+                        {isSelected ? 'Hide patient details' : 'View complete patient record'}
+                      </div>
+                    </div>
+                  </button>
+
+                  {isSelected && (
+                    <div id={`patient-details-${p.id}`} className="space-y-5 border-t border-white/10 bg-zinc-950/60 p-4 sm:p-6">
+                      <div className="flex items-start justify-between gap-4">
+                        <div>
+                          <p className="text-[10px] font-mono uppercase tracking-wider text-zinc-400">Complete patient record</p>
+                          <h2 className="mt-1 font-mono text-sm font-semibold text-zinc-100">
+                            {detail.data ? `Case ${detail.data.caseId}` : 'Patient details'}
+                          </h2>
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() => setSelected(null)}
+                          className="rounded-lg border border-white/10 px-3 py-1.5 text-xs text-zinc-300 transition hover:bg-white/[0.06] hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-rose-400"
+                        >
+                          Close
+                        </button>
+                      </div>
+                      {detail.isLoading ? (
+                        <Loading />
+                      ) : detail.isError ? (
+                        <ErrorState retry={() => void detail.refetch()} />
+                      ) : detail.data ? (
+                        <>
+                          <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+                            {[
+                              ['Patient name', emergencyDetail.data?.patientIdentityUnknown ? 'Identity unknown' : emergencyDetail.data?.patientName ?? 'Not provided'],
+                              ['Phone', emergencyDetail.data?.patientPhone ?? 'Not provided'],
+                              ['Age', emergencyDetail.data?.patientAge !== undefined ? `${emergencyDetail.data.patientAge} years` : 'Not provided'],
+                              ['Gender', emergencyDetail.data?.patientGender ?? 'Not provided'],
+                              ['Emergency type', detail.data.emergencyType],
+                              ['Patient status', statusLabel(detail.data.coordinationStatus)],
+                              ['Received', new Date(detail.data.receivedAt).toLocaleString()],
+                              ['ETA', detail.data.etaMinutes !== undefined ? `${detail.data.etaMinutes} min` : 'Not available'],
+                            ].map(([label, value]) => (
+                              <div key={label} className="min-w-0 rounded-xl border border-white/[0.08] bg-white/[0.03] p-3">
+                                <p className="text-[10px] font-mono uppercase tracking-wider text-zinc-400">{label}</p>
+                                <p className="mt-1 break-words text-xs text-zinc-200">{value}</p>
+                              </div>
+                            ))}
+                          </div>
+                          {emergencyDetail.isLoading ? (
+                            <Loading />
+                          ) : emergencyDetail.isError ? (
+                            <ErrorState retry={() => void emergencyDetail.refetch()} />
+                          ) : emergencyDetail.data ? (
+                            <div className="grid gap-4 rounded-xl border border-white/[0.08] bg-white/[0.02] p-4 sm:grid-cols-2">
+                              <div className="space-y-2 text-xs">
+                                <h3 className="font-semibold text-zinc-200">Emergency information</h3>
+                                <p className="text-zinc-300">{emergencyDetail.data.situationType}</p>
+                                {emergencyDetail.data.symptomsSummary && (
+                                  <p className="text-zinc-400"><span className="text-zinc-400">Symptoms: </span>{emergencyDetail.data.symptomsSummary}</p>
+                                )}
+                                {emergencyDetail.data.accessibilityNeeds && (
+                                  <p className="text-zinc-400"><span className="text-zinc-400">Accessibility needs: </span>{emergencyDetail.data.accessibilityNeeds}</p>
+                                )}
+                                <p className="text-zinc-400">
+                                  <span className="text-zinc-400">Severity: </span>
+                                  {emergencyDetail.data.severity ?? 'Not specified'}
+                                </p>
+                                {emergencyDetail.data.category && (
+                                  <p className="text-zinc-400">
+                                    <span className="text-zinc-400">Category: </span>
+                                    {emergencyDetail.data.category.replaceAll('_', ' ')}
+                                  </p>
+                                )}
+                                {emergencyDetail.data.isForSomeoneElse && (
+                                  <p className="text-zinc-400">Request submitted on behalf of the patient.</p>
+                                )}
+                              </div>
+                              <div className="space-y-2 text-xs">
+                                <h3 className="font-semibold text-zinc-200">Pickup and transport</h3>
+                                <p className="text-zinc-300">{emergencyDetail.data.location ?? 'Pickup location not provided'}</p>
+                                {emergencyDetail.data.landmark && <p className="text-zinc-400">Landmark: {emergencyDetail.data.landmark}</p>}
+                                {(emergencyDetail.data.latitude !== undefined && emergencyDetail.data.longitude !== undefined) && (
+                                  <p className="font-mono text-zinc-400">
+                                    {emergencyDetail.data.latitude}, {emergencyDetail.data.longitude}
+                                  </p>
+                                )}
+                                <p className="text-zinc-400">
+                                  <span className="text-zinc-400">Ambulance: </span>
+                                  {emergencyDetail.data.ambulanceRegistration ?? 'Not assigned'}
+                                </p>
+                                {emergencyDetail.data.driverName && (
+                                  <p className="text-zinc-400"><span className="text-zinc-400">Driver: </span>{emergencyDetail.data.driverName}</p>
+                                )}
+                              </div>
+                              {emergencyDetail.data.status !== 'CANCELLED' && emergencyDetail.data.status !== 'RESOLVED' && (
+                                <div className="sm:col-span-2 flex flex-col gap-3 border-t border-white/[0.08] pt-4 sm:flex-row sm:items-center sm:justify-between">
+                                  {cancelRequest.isError && cancelRequest.variables?.id === emergencyDetail.data.id && (
+                                    <p role="alert" className="text-xs text-rose-300">
+                                      {cancelRequest.error instanceof Error
+                                        ? cancelRequest.error.message
+                                        : 'Could not cancel this request. Try again.'}
+                                    </p>
+                                  )}
+                                  <button
+                                    type="button"
+                                    disabled={cancelRequest.isPending}
+                                    onClick={() => {
+                                      if (window.confirm('Cancel this emergency request? This action cannot be undone.')) {
+                                        cancelRequest.mutate({ id: emergencyDetail.data.id, status: 'CANCELLED' });
+                                      }
+                                    }}
+                                    className="inline-flex min-h-10 items-center justify-center self-start rounded-lg border border-rose-500/30 bg-rose-500/10 px-4 text-xs font-semibold text-rose-300 transition hover:border-rose-500/50 hover:bg-rose-500/20 hover:text-rose-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-rose-400 disabled:cursor-not-allowed disabled:opacity-50"
+                                  >
+                                    {cancelRequest.isPending && cancelRequest.variables?.id === emergencyDetail.data.id
+                                      ? 'Cancelling…'
+                                      : 'Cancel request'}
+                                  </button>
+                                </div>
+                              )}
+                            </div>
+                          ) : (
+                            <p className="text-xs text-zinc-400">Linked emergency details are not available for this record.</p>
+                          )}
+                        </>
+                      ) : null}
+                    </div>
+                  )}
+                </article>
+              );
+            })}
+            <Pagination
+              page={q.data.pagination.page}
+              totalPages={q.data.pagination.totalPages}
+              onPage={(nextPage) => {
+                setSelected(null);
+                setPage(nextPage);
+              }}
+            />
+          </div>
         ) : (
-          <div className="p-12 text-center text-xs font-mono text-zinc-500">
-            No patient coordination records currently logged.
+          <div className="p-12 text-center text-xs font-mono text-zinc-400">
+            No patient records yet.
           </div>
         )}
 
-        {selected && (
-          <div className="border-t border-white/10 p-6 bg-zinc-950/60">
-            {detail.isLoading ? (
-              <Loading />
-            ) : detail.isError ? (
-              <ErrorState retry={() => void detail.refetch()} />
-            ) : detail.data ? (
-              <div className="space-y-2">
-                <h3 className="font-medium text-sm text-zinc-200 font-mono">Case {detail.data.caseId}</h3>
-                <p className="text-xs text-zinc-400 font-light">
-                  {detail.data.emergencyType} · Status: <span className="text-rose-300">{detail.data.coordinationStatus}</span>
-                </p>
-              </div>
-            ) : null}
-          </div>
-        )}
       </section>
     </PageShell>
   );
@@ -732,18 +871,18 @@ const HospitalAmbulancesPage = () => {
       <section className={box}>
         <header className="flex flex-col gap-3 border-b border-white/10 p-6 sm:flex-row sm:items-end sm:justify-between">
           <div>
-            <h2 className="text-xl font-light text-zinc-100 tracking-tight">Ambulance Fleet Coordination</h2>
+            <h1 className="text-xl font-light text-zinc-100 tracking-tight">Ambulances</h1>
             <p className="mt-1 text-xs text-zinc-400 font-light">
-              Emergency transport units linked directly to active hospital admissions.
+              Ambulances linked to this hospital.
             </p>
           </div>
           <select
-            aria-label="Filter status"
+            aria-label="Filter by status"
             value={status}
             onChange={(e) => { setStatus(e.target.value); setPage(1); }}
             className="rounded-xl border border-white/10 bg-zinc-900/90 text-zinc-300 px-3.5 py-2 text-xs outline-none focus:border-rose-500/40"
           >
-            <option value="">All Fleet Statuses</option>
+            <option value="">All ambulance statuses</option>
             <option value="AVAILABLE">Available</option>
             <option value="BUSY">Busy</option>
             <option value="OFFLINE">Offline</option>
@@ -759,14 +898,14 @@ const HospitalAmbulancesPage = () => {
           <>
             <div className="overflow-x-auto">
               <table className="w-full min-w-[850px] text-left text-xs">
-                <thead className="bg-white/[0.02] border-b border-white/[0.08] text-[10px] font-mono uppercase tracking-wider text-zinc-500">
+                <thead className="bg-white/[0.02] border-b border-white/[0.08] text-[10px] font-mono uppercase tracking-wider text-zinc-400">
                   <tr>
                     <th className="px-6 py-3.5">Ambulance</th>
                     <th>Provider</th>
                     <th>Driver</th>
                     <th>Status</th>
-                    <th>Live GPS</th>
-                    <th>Arrival ETA</th>
+                    <th>Live location</th>
+                    <th>Arrival time</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-white/[0.06]">
@@ -780,15 +919,15 @@ const HospitalAmbulancesPage = () => {
                     >
                       <td className="px-6 py-4 font-mono font-bold text-zinc-200">
                         {a.registrationNumber}
-                        <span className="block text-[10px] font-normal text-zinc-500">{a.vehicleNumber}</span>
+                        <span className="block text-[10px] font-normal text-zinc-400">{a.vehicleNumber}</span>
                       </td>
                       <td className="text-zinc-300">{a.provider?.name ?? '—'}</td>
                       <td className="text-zinc-300">{a.driver?.name ?? '—'}</td>
-                      <td><StatusBadge variant={statusVariant(a.currentStatus)} label={a.currentStatus} /></td>
+                      <td><StatusBadge variant={statusVariant(a.currentStatus)} label={statusLabel(a.currentStatus)} /></td>
                       <td className="font-mono text-zinc-400">
                         {a.currentLatitude !== undefined && a.currentLongitude !== undefined
                           ? `${a.currentLatitude.toFixed(4)}, ${a.currentLongitude.toFixed(4)}`
-                          : 'Awaiting signal'}
+                          : 'No location yet'}
                       </td>
                       <td className="font-mono text-zinc-300">{a.etaMinutes !== undefined ? `${a.etaMinutes} min` : '—'}</td>
                     </tr>
@@ -799,8 +938,8 @@ const HospitalAmbulancesPage = () => {
             <Pagination page={q.data.pagination.page} totalPages={q.data.pagination.totalPages} onPage={setPage} />
           </>
         ) : (
-          <p className="p-12 text-center text-xs font-mono text-zinc-500">
-            No active ambulance fleet units connected to hospital dispatch.
+          <p className="p-12 text-center text-xs font-mono text-zinc-400">
+            No ambulances linked to this hospital.
           </p>
         )}
 
@@ -812,9 +951,9 @@ const HospitalAmbulancesPage = () => {
               <ErrorState retry={() => void detail.refetch()} />
             ) : detail.data ? (
               <div className="space-y-1.5">
-                <h3 className="font-medium text-sm text-zinc-200 font-mono">Ambulance {detail.data.registrationNumber}</h3>
+                <h2 className="font-medium text-sm text-zinc-200 font-mono">Ambulance {detail.data.registrationNumber}</h2>
                 <p className="text-xs text-zinc-400 font-light">
-                  {detail.data.ambulanceType} · Provider: {detail.data.provider?.name ?? 'Assigned Partner'}
+                  {detail.data.ambulanceType} · Company: {detail.data.provider?.name ?? 'Not assigned'}
                 </p>
               </div>
             ) : null}
@@ -846,83 +985,123 @@ const HospitalResourcesPage = () => {
           <div>
             <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-teal-500/10 border border-teal-500/20 text-xs font-mono font-medium text-teal-300 mb-2">
               <BedDouble className="w-3.5 h-3.5 text-teal-400" />
-              <span>Real-Time Bed & Resource Telemetry</span>
+              <span>Bed and resource list</span>
             </div>
             <h1 className="text-2xl sm:text-3xl font-light text-zinc-100 tracking-tight">
-              Hospital Capacity & Operations
+              Hospital beds and services
             </h1>
-            <p className="text-xs sm:text-sm text-zinc-400 font-light mt-1">
-              Configure active ICU beds, trauma bays, and operational department services across sectors.
-            </p>
           </div>
-          {q.data && <Freshness value={q.data.updatedAt} />}
+          <div className="flex flex-wrap items-center gap-3">
+            <Link
+              to="/hospital/beds"
+              className="inline-flex min-h-12 items-center gap-2 rounded-xl bg-rose-600 px-4 text-xs font-semibold text-white shadow-lg shadow-rose-950/30 transition hover:bg-rose-500"
+            >
+              <Plus className="h-4 w-4" />
+              <span>+ Add Bed &amp; Manage QR</span>
+            </Link>
+            {q.data && <Freshness value={q.data.updatedAt} />}
+          </div>
         </div>
 
-        {/* Capacity Overview: Open Bento Grid with Spotlight Hover Cards */}
-        {entries.length > 0 ? (
-          <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
-            {entries.map(([key, value]) => (
-              <div
-                key={key}
-                className="group relative rounded-2xl border border-white/10 bg-white/[0.03] backdrop-blur-xl p-6 hover:border-white/20 hover:bg-white/[0.05] transition-all duration-300 shadow-xl space-y-4"
+        {q.isLoading ? (
+          <Loading />
+        ) : q.isError ? (
+          <div className={`${box} p-6`}><ErrorState retry={() => void q.refetch()} /></div>
+        ) : entries.length > 0 ? (
+          <section aria-labelledby="hospital-resource-capacity" className={`${box} p-6 sm:p-8 space-y-6`}>
+            <header className="border-b border-white/10 pb-4">
+              <h2 id="hospital-resource-capacity" className="text-lg font-semibold tracking-tight text-zinc-100">
+                Open bed and resource capacity
+              </h2>
+            </header>
+
+            <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+              {entries.map(([key, value]) => (
+                <article
+                  key={key}
+                  className="rounded-xl border border-white/10 bg-white/[0.02] p-4 sm:p-5 transition-colors hover:border-white/20"
+                >
+                  <div className="flex items-start justify-between gap-3">
+                    <h3 className="text-sm font-semibold tracking-wide text-zinc-200">
+                      {formatResourceLabel(key)}
+                    </h3>
+                    <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border border-rose-500/20 bg-rose-500/10">
+                      <BedDouble className="h-4 w-4 text-rose-300" />
+                    </div>
+                  </div>
+
+                  <div className="mt-4 flex items-end justify-between gap-4">
+                    <div>
+                      <p className="text-[10px] font-mono uppercase tracking-wider text-zinc-400">Available</p>
+                      <p className="mt-1 text-3xl font-mono font-semibold leading-none text-zinc-100">{value}</p>
+                    </div>
+                    <div className="flex flex-col gap-1.5 text-[11px] font-medium text-zinc-400">
+                      <span>Update count</span>
+                      <div
+                        role="group"
+                        aria-label={`Update ${formatResourceLabel(key)} count`}
+                        className="flex items-center rounded-lg border border-white/10 bg-zinc-950/60"
+                      >
+                        <button
+                          type="button"
+                          aria-label={`Decrease ${formatResourceLabel(key)}`}
+                          title={`Decrease ${formatResourceLabel(key)}`}
+                          disabled={value <= 0}
+                          onClick={() => setValues((current) => ({ ...current, [key]: Math.max(0, (current[key] ?? 0) - 1) }))}
+                          className="inline-flex h-10 w-9 items-center justify-center rounded-l-lg text-zinc-400 transition hover:bg-white/[0.06] hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-rose-400 disabled:cursor-not-allowed disabled:opacity-40"
+                        >
+                          <Minus className="h-4 w-4" />
+                        </button>
+                        <input
+                          type="number"
+                          min="0"
+                          step="1"
+                          aria-label={`Set ${formatResourceLabel(key)} count`}
+                          value={value}
+                          onChange={(e) => setValues((current) => ({ ...current, [key]: Number(e.target.value) }))}
+                          className="h-10 w-14 border-x border-white/10 bg-transparent px-1 text-center text-sm font-mono text-zinc-100 outline-none transition focus:border-rose-500/50"
+                        />
+                        <button
+                          type="button"
+                          aria-label={`Increase ${formatResourceLabel(key)}`}
+                          title={`Increase ${formatResourceLabel(key)}`}
+                          onClick={() => setValues((current) => ({ ...current, [key]: (current[key] ?? 0) + 1 }))}
+                          className="inline-flex h-10 w-9 items-center justify-center rounded-r-lg text-zinc-400 transition hover:bg-white/[0.06] hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-rose-400"
+                        >
+                          <Plus className="h-4 w-4" />
+                        </button>
+                      </div>
+                    </div>
+                  </div>
+                </article>
+              ))}
+            </div>
+
+            {mutation.isError && (
+              <p role="alert" className="rounded-xl border border-rose-500/20 bg-rose-500/10 px-4 py-3 text-xs text-rose-300">
+                {mutation.error instanceof Error ? mutation.error.message : 'Could not save resources. Try again.'}
+              </p>
+            )}
+
+            <div className="flex justify-end border-t border-white/10 pt-4">
+              <button
+                type="button"
+                disabled={mutation.isPending}
+                onClick={() => mutation.mutate(values)}
+                className="inline-flex min-h-11 items-center gap-2 rounded-xl bg-rose-600 px-5 text-xs font-semibold text-white shadow-lg shadow-rose-950/30 transition hover:bg-rose-500 disabled:cursor-not-allowed disabled:opacity-50"
               >
-                <div className="flex items-center justify-between">
-                  <span className="text-xs font-mono uppercase tracking-wider text-zinc-400">
-                    {key.replace(/[_-]/g, ' ')}
-                  </span>
-                  <div className="h-8 w-8 rounded-xl bg-white/[0.04] border border-white/10 flex items-center justify-center text-zinc-300">
-                    <BedDouble className="h-4 w-4 text-rose-400" />
-                  </div>
-                </div>
-
-                <div className="flex items-baseline justify-between pt-2">
-                  <div className="text-3xl font-mono font-light text-zinc-100">
-                    {value}
-                  </div>
-                  <span className="text-[10px] font-mono text-emerald-400 bg-emerald-500/10 px-2 py-0.5 rounded border border-emerald-500/20">
-                    Realtime Active
-                  </span>
-                </div>
-
-                <div className="pt-2 border-t border-white/[0.06] flex items-center gap-2">
-                  <label className="text-xs text-zinc-400 flex-1">Adjust Quantity:</label>
-                  <input
-                    type="number"
-                    min="0"
-                    value={value}
-                    onChange={(e) => setValues((current) => ({ ...current, [key]: Number(e.target.value) }))}
-                    className="w-20 rounded-xl bg-white/[0.04] border border-white/10 text-right px-3 py-1.5 text-xs text-zinc-100 font-mono outline-none focus:border-rose-500/40"
-                  />
-                </div>
-              </div>
-            ))}
-          </div>
+                <Save className="h-4 w-4" />
+                <span>{mutation.isPending ? 'Saving…' : 'Save resources'}</span>
+              </button>
+            </div>
+          </section>
         ) : (
-          /* Subtle Dark Glass Wireframe Card for Unconfigured Resource States */
-          <div className="rounded-2xl border border-white/10 bg-white/[0.02] p-12 text-center text-zinc-500 text-sm space-y-3 shadow-xl backdrop-blur-xl">
-            <Layers className="mx-auto h-8 w-8 text-zinc-600" />
-            <p className="font-medium text-zinc-300">No Resource Allocation Configured</p>
-            <p className="text-xs max-w-md mx-auto text-zinc-500 font-light">
-              Add operational department beds, trauma bays, or ventilators to broadcast real-time availability across the emergency response network.
+          <div className={`${box} bg-white/[0.02] p-12 text-center text-sm text-zinc-400 space-y-3`}>
+            <Layers className="mx-auto h-8 w-8 text-zinc-400" />
+            <p className="font-medium text-zinc-300">No resources listed</p>
+            <p className="mx-auto max-w-md text-xs font-light text-zinc-400">
+              Add beds, emergency rooms, or breathing machines so others can see what is open.
             </p>
-          </div>
-        )}
-
-        {/* Save Bar */}
-        {entries.length > 0 && (
-          <div className="flex items-center justify-between pt-2">
-            <span className="text-xs font-mono text-zinc-500">
-              Updates reflect immediately on citizen search and ambulance routing engines.
-            </span>
-            <button
-              type="button"
-              disabled={mutation.isPending}
-              onClick={() => mutation.mutate(values)}
-              className="px-6 py-2.5 rounded-xl text-xs font-semibold bg-gradient-to-r from-rose-600 to-rose-700 hover:from-rose-500 hover:to-rose-600 text-white shadow-lg shadow-rose-950/40 transition flex items-center gap-2 cursor-pointer disabled:opacity-50"
-            >
-              <Save className="h-4 w-4" />
-              <span>{mutation.isPending ? 'Saving Capacity…' : 'Save Resources'}</span>
-            </button>
           </div>
         )}
 
@@ -959,22 +1138,20 @@ const OperationsSettings = ({
   return (
     <section className={`${box} p-6 sm:p-8 space-y-6`}>
       <div className="border-b border-white/10 pb-4">
-        <h3 className="text-lg font-light text-zinc-100 tracking-tight">Operations Configuration</h3>
-        <p className="mt-1 text-xs text-zinc-400 font-light">
-          Maintain verified clinical services, emergency capabilities, and global dispatch availability.
-        </p>
+        <h1 className="text-lg font-light text-zinc-100 tracking-tight">Hospital services and status</h1>
       </div>
 
       <div className="space-y-6 max-w-3xl">
         <div className="space-y-2">
-          <label className="text-xs font-mono uppercase tracking-wider text-zinc-400 block">
-            Clinical Services (Comma Separated)
+          <label htmlFor="hosp-services-input" className="text-xs font-mono uppercase tracking-wider text-zinc-400 block">
+            Hospital services (separate with commas)
           </label>
           <input
+            id="hosp-services-input"
             value={serviceText}
             onChange={(e) => setServiceText(e.target.value)}
-            className="w-full rounded-xl bg-white/[0.04] border border-white/10 px-4 py-3 text-xs text-zinc-100 placeholder:text-zinc-600 outline-none focus:border-rose-500/40"
-            placeholder="Emergency Department, Intensive Care Unit, Interventional Cardiology, Radiology"
+            className="w-full rounded-xl bg-white/[0.04] border border-white/10 px-4 py-3 text-xs text-zinc-100 placeholder:text-zinc-400 outline-none focus:border-rose-500/40"
+            placeholder="Emergency room, heart care, X-rays"
           />
           <button
             type="button"
@@ -986,19 +1163,20 @@ const OperationsSettings = ({
             }
             className="mt-1 px-4 py-2 rounded-xl text-xs font-semibold bg-white/[0.06] hover:bg-white/[0.12] text-zinc-200 border border-white/10 transition cursor-pointer"
           >
-            {serviceMutation.isPending ? 'Saving…' : 'Save Services'}
+            {serviceMutation.isPending ? 'Saving…' : 'Save services'}
           </button>
         </div>
 
         <div className="space-y-2">
-          <label className="text-xs font-mono uppercase tracking-wider text-zinc-400 block">
-            Trauma & Specialty Capabilities
+          <label htmlFor="hosp-capabilities-input" className="text-xs font-mono uppercase tracking-wider text-zinc-400 block">
+            Special care you offer
           </label>
           <input
+            id="hosp-capabilities-input"
             value={capabilityText}
             onChange={(e) => setCapabilityText(e.target.value)}
-            className="w-full rounded-xl bg-white/[0.04] border border-white/10 px-4 py-3 text-xs text-zinc-100 placeholder:text-zinc-600 outline-none focus:border-rose-500/40"
-            placeholder="Level 1 Trauma, Pediatric Emergency, Stroke Center, Burn Unit"
+            className="w-full rounded-xl bg-white/[0.04] border border-white/10 px-4 py-3 text-xs text-zinc-100 placeholder:text-zinc-400 outline-none focus:border-rose-500/40"
+            placeholder="Injury care, child emergency care, stroke care, burn care"
           />
           <button
             type="button"
@@ -1010,23 +1188,24 @@ const OperationsSettings = ({
             }
             className="mt-1 px-4 py-2 rounded-xl text-xs font-semibold bg-white/[0.06] hover:bg-white/[0.12] text-zinc-200 border border-white/10 transition cursor-pointer"
           >
-            {capabilityMutation.isPending ? 'Saving…' : 'Save Capabilities'}
+            {capabilityMutation.isPending ? 'Saving…' : 'Save care types'}
           </button>
         </div>
 
         <div className="space-y-2">
-          <label className="text-xs font-mono uppercase tracking-wider text-zinc-400 block">
-            Emergency Admission Status
+          <label htmlFor="hosp-emergency-status" className="text-xs font-mono uppercase tracking-wider text-zinc-400 block">
+            Emergency care status
           </label>
           <select
+            id="hosp-emergency-status"
             value={availability.data?.emergencyAvailability ?? profile.emergencyAvailability}
             onChange={(e) => availabilityMutation.mutate(e.target.value)}
             className="w-full rounded-xl border border-white/10 bg-zinc-900/90 text-zinc-200 px-4 py-3 text-xs outline-none focus:border-rose-500/40"
           >
-            <option value="AVAILABLE">Available & Accepting Emergency Patients</option>
-            <option value="LIMITED">Limited Capacity (Triage Only)</option>
-            <option value="UNAVAILABLE">Unavailable / Full Diversion</option>
-            <option value="UNKNOWN">Standby / Unspecified</option>
+            <option value="AVAILABLE">Open for emergency patients</option>
+            <option value="LIMITED">Limited emergency care</option>
+            <option value="UNAVAILABLE">Not taking emergency patients</option>
+            <option value="UNKNOWN">Not set</option>
           </select>
           <Freshness value={availability.data?.updatedAt ?? profile.updatedAt} />
         </div>
@@ -1081,24 +1260,24 @@ const HospitalProfilePage = () => {
               <Building2 className="h-6 w-6" />
             </div>
             <div>
-              <h2 className="text-xl font-light text-zinc-100 tracking-tight">{p.name}</h2>
-              <p className="text-xs font-mono text-zinc-500">{p.registrationNumber}</p>
+              <h1 className="text-xl font-light text-zinc-100 tracking-tight">{p.name}</h1>
+              <p className="text-xs font-mono text-zinc-400">{p.registrationNumber}</p>
             </div>
           </div>
 
           <div className="grid gap-4 sm:grid-cols-2">
-            {field('Hospital Name', 'name')}
-            {field('Emergency Phone', 'phone')}
+            {field('Hospital name', 'name')}
+            {field('Phone', 'phone')}
             {field('Address', 'address')}
             {field('City', 'city')}
-            {field('State / Province', 'state')}
+            {field('State', 'state')}
             {field('Country', 'country')}
-            {field('Facility Type', 'hospitalType')}
-            {field('Public Contact', 'publicContactInformation')}
+            {field('Hospital type', 'hospitalType')}
+            {field('Public contact', 'publicContactInformation')}
           </div>
 
           <label className="block space-y-1.5 text-xs">
-            <span className="font-mono uppercase tracking-wider text-zinc-400 block">Operational Description</span>
+            <span className="font-mono uppercase tracking-wider text-zinc-400 block">About this hospital</span>
             <textarea
               value={form.operationalDescription ?? ''}
               onChange={(e) => setForm((current) => ({ ...current, operationalDescription: e.target.value }))}
@@ -1108,7 +1287,7 @@ const HospitalProfilePage = () => {
           </label>
 
           <div className="pt-4 border-t border-white/10 flex items-center justify-between">
-            <StatusBadge variant={statusVariant(p.verificationStatus)} label={`Verification: ${p.verificationStatus}`} />
+            <StatusBadge variant={statusVariant(p.verificationStatus)} label={`Check: ${statusLabel(p.verificationStatus)}`} />
             <button
               type="button"
               disabled={mutation.isPending}
@@ -1116,7 +1295,7 @@ const HospitalProfilePage = () => {
               className="px-5 py-2.5 rounded-xl text-xs font-semibold bg-gradient-to-r from-rose-600 to-rose-700 hover:from-rose-500 hover:to-rose-600 text-white shadow-lg shadow-rose-950/40 transition flex items-center gap-2 cursor-pointer disabled:opacity-50"
             >
               <Save className="h-4 w-4" />
-              <span>{mutation.isPending ? 'Saving…' : 'Save Profile'}</span>
+              <span>{mutation.isPending ? 'Saving…' : 'Save profile'}</span>
             </button>
           </div>
         </section>

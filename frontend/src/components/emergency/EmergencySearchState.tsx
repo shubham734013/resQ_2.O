@@ -1,5 +1,4 @@
 import { Loader2, ShieldCheck, HeartPulse, Navigation } from 'lucide-react';
-import { motion, useReducedMotion } from 'framer-motion';
 
 export interface EmergencySearchStateProps {
   situationLabel?: string;
@@ -10,28 +9,11 @@ export const EmergencySearchState = ({
   situationLabel,
   className = '',
 }: EmergencySearchStateProps) => {
-  const shouldReduceMotion = useReducedMotion();
-
   return (
     <div className={`flex-1 flex flex-col items-center justify-center text-center p-6 sm:p-12 space-y-8 ${className}`}>
       {/* Animated Radar Pulse in Deep Dark Obsidian */}
       <div className="relative flex items-center justify-center w-24 h-24">
-        {!shouldReduceMotion && (
-          <>
-            <motion.div
-              className="absolute inset-0 rounded-full bg-rose-500/20"
-              initial={{ scale: 0.8, opacity: 0.8 }}
-              animate={{ scale: 1.8, opacity: 0 }}
-              transition={{ repeat: Infinity, duration: 2, ease: 'easeOut' }}
-            />
-            <motion.div
-              className="absolute inset-2 rounded-full bg-rose-500/30"
-              initial={{ scale: 0.8, opacity: 0.8 }}
-              animate={{ scale: 1.4, opacity: 0 }}
-              transition={{ repeat: Infinity, duration: 2, delay: 0.4, ease: 'easeOut' }}
-            />
-          </>
-        )}
+        <span className="animate-ping absolute inset-2 rounded-full bg-rose-500/25 motion-reduce:hidden" />
         <div className="w-16 h-16 rounded-full bg-rose-600 text-white flex items-center justify-center shadow-2xl shadow-rose-950/80 relative z-10 border border-rose-400/30">
           <Loader2 className="w-7 h-7 animate-spin text-white" aria-hidden="true" />
         </div>
@@ -40,13 +22,13 @@ export const EmergencySearchState = ({
       <div className="space-y-2 max-w-md">
         <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-rose-500/10 border border-rose-500/20 text-rose-400 text-xs font-mono">
           <span className="w-1.5 h-1.5 rounded-full bg-rose-500 animate-pulse" />
-          <span>Real-time Facility Query</span>
+          <span>Checking hospital care</span>
         </div>
         <h2 className="text-2xl font-light text-zinc-100 tracking-tight">
           Finding suitable care nearby...
         </h2>
         <p className="text-xs sm:text-sm text-zinc-400 leading-relaxed font-normal">
-          Matching verified facilities with active emergency intake for{' '}
+          Finding trusted hospitals that are taking emergency patients for{' '}
           <strong className="text-rose-300 font-semibold">{situationLabel ?? 'your situation'}</strong>.
         </p>
       </div>
@@ -57,19 +39,19 @@ export const EmergencySearchState = ({
           <div className="p-2 rounded-xl bg-rose-500/10 border border-rose-500/20 text-rose-400 shrink-0">
             <HeartPulse className="w-4 h-4" aria-hidden="true" />
           </div>
-          <span>Verifying 24/7 intake readiness & capacity</span>
+          <span>Checking if the hospital is open for emergencies</span>
         </div>
         <div className="flex items-center gap-3 text-zinc-300">
           <div className="p-2 rounded-xl bg-emerald-500/10 border border-emerald-500/20 text-emerald-400 shrink-0">
             <ShieldCheck className="w-4 h-4" aria-hidden="true" />
           </div>
-          <span>Confirming specialized clinical capabilities</span>
+          <span>Checking what care the hospital offers</span>
         </div>
         <div className="flex items-center gap-3 text-zinc-300">
           <div className="p-2 rounded-xl bg-sky-500/10 border border-sky-500/20 text-sky-400 shrink-0">
             <Navigation className="w-4 h-4" aria-hidden="true" />
           </div>
-          <span>Calculating rapid arterial route & driving ETA</span>
+          <span>Finding a driving route and travel time</span>
         </div>
       </div>
     </div>

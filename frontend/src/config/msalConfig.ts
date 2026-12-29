@@ -63,10 +63,3 @@ export const ensureMsalInitialized = async (): Promise<PublicClientApplication> 
   await initializePromise;
   return msalInstance;
 };
-
-// Initiate non-blocking initialization on evaluation in browser
-if (typeof window !== 'undefined') {
-  void ensureMsalInitialized().catch(() => {
-    /* gracefully handled on demand */
-  });
-}

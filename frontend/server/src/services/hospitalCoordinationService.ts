@@ -1,10 +1,13 @@
 import { Types } from 'mongoose';
 import { AmbulanceModel } from '../models/Ambulance.js';
+import { AmbulanceDriverModel } from '../models/AmbulanceDriver.js';
 import { EmergencyRequestModel } from '../models/EmergencyRequest.js';
 import { HospitalCoordinationNotificationModel, type HospitalCoordinationNotificationDocument, type HospitalCoordinationNotificationType } from '../models/HospitalCoordinationNotification.js';
 import { HospitalPatientModel } from '../models/HospitalPatient.js';
 import { TripModel } from '../models/Trip.js';
+import { UserModel } from '../models/User.js';
 import { AppError } from '../utils/AppError.js';
+import { resolveHospitalEmergencyPatientDetails } from '../utils/hospitalEmergencyDetails.js';
 import { broadcastEvent } from './realtimeService.js';
 
 const ACTIVE_TRIP_STATUSES = ['ASSIGNED', 'ACCEPTED', 'TO_PICKUP', 'AT_PICKUP', 'PATIENT_ONBOARD', 'TO_HOSPITAL', 'AT_HOSPITAL'] as const;
@@ -153,24 +156,78 @@ export const recordHospitalCoordinationEvent = async ({ emergencyId, tripId, typ
 
 export const reconcileHospitalCoordination = async (hospitalId: string) => {
   const hospitalObjectId = idOf(hospitalId, 'hospital');
-  const emergencies = await EmergencyRequestModel.find({ hospitalId: hospitalObjectId }).select('_id status updatedAt').sort({ updatedAt: -1 }).limit(100).lean().exec();
+  const emergencies = await EmergencyRequestModel.find({ hospitalId: hospitalObjectId })
+    .select('_id status updatedAt')
+    .sort({ updatedAt: -1 })
+    .limit(100)
+    .lean()
+    .exec();
+  if (!emergencies.length) return;
+
+  const emergencyIds = emergencies.map((e) => e._id);
+  const allTrips = await TripModel.find({
+    emergencyRequestId: { $in: emergencyIds },
+    destinationHospitalId: hospitalObjectId,
+  })
+    .sort({ createdAt: 1 })
+    .select('_id emergencyRequestId status ambulanceId statusHistory createdAt')
+    .lean()
+    .exec();
+
+  const tripsByEmergency = new Map<string, typeof allTrips>();
+  for (const trip of allTrips) {
+    const key = String(trip.emergencyRequestId);
+    const list = tripsByEmergency.get(key) ?? [];
+    list.push(trip);
+    tripsByEmergency.set(key, list);
+  }
+
+  const pendingEvents: Array<{ emergencyId: string; tripId?: string; type: HospitalCoordinationNotificationType; matchKey: string }> = [];
   for (const emergency of emergencies) {
+    const eId = String(emergency._id);
     if (emergency.status === 'CANCELLED') {
-      await recordHospitalCoordinationEvent({ emergencyId: String(emergency._id), type: 'EMERGENCY_CANCELLED' });
+      pendingEvents.push({ emergencyId: eId, type: 'EMERGENCY_CANCELLED', matchKey: `${eId}:no-trip:EMERGENCY_CANCELLED` });
       continue;
     }
-    const trips = await TripModel.find({ emergencyRequestId: emergency._id, destinationHospitalId: hospitalObjectId }).sort({ createdAt: 1 }).select('_id status ambulanceId statusHistory createdAt').lean().exec();
+    const trips = tripsByEmergency.get(eId) ?? [];
     if (!trips.length) {
-      await recordHospitalCoordinationEvent({ emergencyId: String(emergency._id), type: 'EMERGENCY_RECEIVED' });
+      pendingEvents.push({ emergencyId: eId, type: 'EMERGENCY_RECEIVED', matchKey: `${eId}:no-trip:EMERGENCY_RECEIVED` });
       continue;
     }
     for (const trip of trips) {
+      const tId = String(trip._id);
       const statuses = (trip.statusHistory ?? []).map((entry) => entry.status);
       if (trip.status && !statuses.includes(trip.status)) statuses.push(trip.status);
       for (const status of statuses) {
         const eventType = hospitalNotificationTypeForTripStatus(status);
-        if (eventType) await recordHospitalCoordinationEvent({ emergencyId: String(emergency._id), tripId: String(trip._id), type: eventType });
+        if (eventType) {
+          pendingEvents.push({ emergencyId: eId, tripId: tId, type: eventType, matchKey: `${eId}:${tId}:${eventType}` });
+        }
       }
+    }
+  }
+
+  if (!pendingEvents.length) return;
+  const existingNotifications = await HospitalCoordinationNotificationModel.find({
+    hospitalId: hospitalObjectId,
+    emergencyId: { $in: emergencyIds },
+  })
+    .select('emergencyId tripId type')
+    .lean()
+    .exec();
+  const existingKeys = new Set<string>();
+  for (const n of existingNotifications) {
+    const base = `${String(n.emergencyId)}:${n.tripId ? String(n.tripId) : 'no-trip'}`;
+    existingKeys.add(`${base}:${n.type}`);
+    if (n.type === 'AMBULANCE_REASSIGNED') {
+      existingKeys.add(`${base}:AMBULANCE_ASSIGNED`);
+    }
+  }
+
+  for (const ev of pendingEvents) {
+    if (!existingKeys.has(ev.matchKey)) {
+      existingKeys.add(ev.matchKey);
+      await recordHospitalCoordinationEvent({ emergencyId: ev.emergencyId, tripId: ev.tripId, type: ev.type });
     }
   }
 };
@@ -186,6 +243,17 @@ export const listHospitalCoordinationNotifications = async (hospitalId: string, 
     HospitalCoordinationNotificationModel.countDocuments({ hospitalId: hospitalObjectId, state: 'UNREAD' }).exec(),
   ]);
   return { items: items.map((item) => copy(item as unknown as Record<string, unknown> & { _id: Types.ObjectId })), unreadCount, pagination: { page: query.page, limit: query.limit, total, totalPages: total ? Math.ceil(total / query.limit) : 0 } };
+};
+
+export const getHospitalCoordinationNotification = async (hospitalId: string, notificationId: string) => {
+  const hospitalObjectId = idOf(hospitalId, 'hospital');
+  const notificationObjectId = idOf(notificationId, 'notification');
+  const notification = await HospitalCoordinationNotificationModel.findOne({
+    _id: notificationObjectId,
+    hospitalId: hospitalObjectId,
+  }).lean().exec();
+  if (!notification) throw new AppError('NOT_FOUND', 'Coordination notification not found.', 404);
+  return copy(notification as unknown as Record<string, unknown> & { _id: Types.ObjectId });
 };
 
 export const acknowledgeHospitalCoordinationNotification = async (hospitalId: string, notificationId: string, actorId: string) => {
@@ -209,19 +277,59 @@ export const acknowledgeHospitalCoordinationNotification = async (hospitalId: st
   return copy(existing as unknown as Record<string, unknown> & { _id: Types.ObjectId });
 };
 
+export const cancelHospitalCoordinationNotificationAcknowledgement = async (hospitalId: string, notificationId: string) => {
+  const hospitalObjectId = idOf(hospitalId, 'hospital');
+  const notificationObjectId = idOf(notificationId, 'notification');
+  const updated = await HospitalCoordinationNotificationModel.findOneAndUpdate(
+    { _id: notificationObjectId, hospitalId: hospitalObjectId, state: 'ACKNOWLEDGED' },
+    { $set: { state: 'UNREAD' }, $unset: { acknowledgedAt: 1, acknowledgedBy: 1 } },
+    { returnDocument: 'after' },
+  ).lean().exec();
+
+  if (updated) {
+    try {
+      broadcastEvent(`hospital:${hospitalObjectId}`, 'hospital:coordination-notification-acknowledgement-cancelled', {
+        id: String(updated._id), hospitalId: String(hospitalObjectId), emergencyId: String(updated.emergencyId), state: 'UNREAD',
+      });
+    } catch {
+      // The persisted unread state is recovered through the inbox endpoint.
+    }
+    return copy(updated as unknown as Record<string, unknown> & { _id: Types.ObjectId });
+  }
+
+  const existing = await HospitalCoordinationNotificationModel.findOne({
+    _id: notificationObjectId,
+    hospitalId: hospitalObjectId,
+  }).lean().exec();
+  if (!existing) throw new AppError('NOT_FOUND', 'Coordination notification not found.', 404);
+  if (existing.state !== 'UNREAD') {
+    throw new AppError('NOT_ACKNOWLEDGED', 'Only acknowledged notifications can be restored to new alerts.', 409);
+  }
+  return copy(existing as unknown as Record<string, unknown> & { _id: Types.ObjectId });
+};
+
 export const getHospitalCoordinationDetail = async (hospitalId: string, emergencyId: string) => {
   const hospitalObjectId = idOf(hospitalId, 'hospital');
   const emergencyObjectId = idOf(emergencyId, 'emergency');
-  const emergency = await EmergencyRequestModel.findOne({ _id: emergencyObjectId, hospitalId: hospitalObjectId }).select('requestCode situationType category reportedAt location latitude longitude status etaMinutes updatedAt').lean().exec();
+  const emergency = await EmergencyRequestModel.findOne({ _id: emergencyObjectId, hospitalId: hospitalObjectId }).select('requestCode situationType category reportedAt location latitude longitude status etaMinutes updatedAt userId isForSomeoneElse patientName patientPhone patientAge patientGender severity pickupOtpVerified pickupOverrideReason').lean().exec();
   if (!emergency) throw new AppError('NOT_FOUND', 'Emergency coordination record not found.', 404);
-  const [patient, trip] = await Promise.all([
+  const [patient, trip, user] = await Promise.all([
     HospitalPatientModel.findOne({ emergencyId: emergencyObjectId, hospitalId: hospitalObjectId }).select('caseId coordinationStatus receivedAt etaMinutes').lean().exec(),
     TripModel.findOne({ emergencyRequestId: emergencyObjectId, destinationHospitalId: hospitalObjectId }).sort({ createdAt: -1 }).lean().exec(),
+    (!emergency.patientName || !emergency.patientPhone)
+      ? UserModel.findById(emergency.userId).select('name phone').lean().exec()
+      : null,
   ]);
+  const patientDetails = resolveHospitalEmergencyPatientDetails(emergency, user);
   const isActive = Boolean(trip && (ACTIVE_TRIP_STATUSES as readonly string[]).includes(trip.status));
   let ambulance: Record<string, unknown> | null = null;
-  if (trip && trip.status !== 'ASSIGNED' && trip.status !== 'CANCELLED') {
-    const vehicle = await AmbulanceModel.findById(trip.ambulanceId).select('registrationNumber vehicleNumber ambulanceType currentStatus currentLatitude currentLongitude locationUpdatedAt locationAccuracyMeters').lean().exec();
+  let driver: { fullName?: string; phone?: string } | null = null;
+  if (trip && trip.status !== 'CANCELLED') {
+    const [vehicle, driverRecord] = await Promise.all([
+      AmbulanceModel.findById(trip.ambulanceId).select('registrationNumber vehicleNumber ambulanceType currentStatus currentLatitude currentLongitude locationUpdatedAt locationAccuracyMeters').lean().exec(),
+      trip.driverId ? AmbulanceDriverModel.findById(trip.driverId).select('fullName phone').lean().exec() : null,
+    ]);
+    driver = driverRecord;
     if (vehicle) {
       const timestamp = vehicle.locationUpdatedAt ? new Date(vehicle.locationUpdatedAt).getTime() : NaN;
       const ageMs = Date.now() - timestamp;
@@ -240,9 +348,39 @@ export const getHospitalCoordinationDetail = async (hospitalId: string, emergenc
     if (!trip || !(MATERIAL_TRANSPORT_STATUSES as readonly string[]).includes(trip.status)) allowedActions.push('CANCELLED');
   }
   return {
-    emergency: { id: String(emergency._id), requestCode: emergency.requestCode, category: emergency.category ?? emergency.situationType, situationType: emergency.situationType, reportedAt: emergency.reportedAt, status: emergency.status, pickup: { label: emergency.location, latitude: emergency.latitude, longitude: emergency.longitude }, etaMinutes: emergency.etaMinutes },
+    emergency: {
+      id: String(emergency._id),
+      requestCode: emergency.requestCode,
+      category: emergency.category ?? emergency.situationType,
+      situationType: emergency.situationType,
+      reportedAt: emergency.reportedAt,
+      status: emergency.status,
+      pickup: { label: emergency.location, latitude: emergency.latitude, longitude: emergency.longitude },
+      etaMinutes: emergency.etaMinutes,
+      isForSomeoneElse: emergency.isForSomeoneElse === true,
+      ...patientDetails,
+      patientAge: emergency.patientAge,
+      patientGender: emergency.patientGender,
+      severity: emergency.severity,
+      pickupOtpVerified: emergency.pickupOtpVerified,
+      pickupOverrideReason: emergency.pickupOverrideReason,
+    },
     patient: patient ? { caseId: patient.caseId, coordinationStatus: patient.coordinationStatus, receivedAt: patient.receivedAt, etaMinutes: patient.etaMinutes } : null,
-    trip: trip ? { id: String(trip._id), status: trip.status, acceptedAt: trip.acceptedAt, arrivedAtPickupAt: trip.arrivedAtPickupAt, patientPickedUpAt: trip.patientPickedUpAt, arrivedAtHospitalAt: trip.arrivedAtHospitalAt, completedAt: trip.completedAt, createdAt: trip.createdAt, updatedAt: trip.updatedAt, history: trip.statusHistory ?? [] } : null,
+    trip: trip ? {
+      id: String(trip._id),
+      status: trip.status,
+      driver: driver ? { name: driver.fullName, phone: driver.phone } : null,
+      pickupOtpVerified: trip.pickupOtpVerified,
+      pickupOverrideReason: trip.pickupOverrideReason,
+      acceptedAt: trip.acceptedAt,
+      arrivedAtPickupAt: trip.arrivedAtPickupAt,
+      patientPickedUpAt: trip.patientPickedUpAt,
+      arrivedAtHospitalAt: trip.arrivedAtHospitalAt,
+      completedAt: trip.completedAt,
+      createdAt: trip.createdAt,
+      updatedAt: trip.updatedAt,
+      history: trip.statusHistory ?? []
+    } : null,
     ambulance, allowedActions, freshnessThresholdMs: locationStaleAfterMs(),
   };
 };

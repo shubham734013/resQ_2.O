@@ -49,3 +49,11 @@ export const exportReportsController=async(_req:Request,res:Response):Promise<vo
   const csv=[header.join(','),...rows.map(row=>[escape(row._id),row.total,row.RECEIVED,row.REVIEWING,row.PREPARING,row.AMBULANCE_COORDINATION,row.RESOLVED,row.CANCELLED].join(','))].join('\n')+'\n';
   res.status(200).type('text/csv').set('Content-Disposition','attachment; filename="resq-emergency-report.csv"').send(csv);
 };
+
+export const adminAppointmentsController = async (req: Request, res: Response): Promise<void> => {
+  const page = Math.max(1, Number(req.query.page) || 1);
+  const limit = Math.min(100, Math.max(1, Number(req.query.limit) || 50));
+  const status = typeof req.query.status === 'string' && req.query.status ? req.query.status : undefined;
+  const search = typeof req.query.search === 'string' && req.query.search ? req.query.search : undefined;
+  sendSuccess(res, await s.listAdminAppointments({ page, limit, status, search }));
+};

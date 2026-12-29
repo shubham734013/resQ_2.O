@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import type { GeoPoint, LocationPermissionState, LocationState } from '../types/maps';
 
 const errorMessage = (error: GeolocationPositionError): string => {
@@ -19,77 +19,120 @@ const readPermission = async (): Promise<LocationPermissionState> => {
   }
 };
 
-export function useCurrentLocation(): LocationState {
-  const [location, setLocation] = useState<GeoPoint | null>(null);
-  const [loading, setLoading] = useState(false);
-  const [permissionState, setPermissionState] = useState<LocationPermissionState>('unknown');
-  const [error, setError] = useState<string | null>(null);
-  const watchId = useRef<number | null>(null);
+interface SharedLocSnapshot {
+  location: GeoPoint | null;
+  loading: boolean;
+  permissionState: LocationPermissionState;
+  error: string | null;
+}
 
-  const stopWatching = useCallback(() => {
-    if (watchId.current !== null && navigator.geolocation) {
-      navigator.geolocation.clearWatch(watchId.current);
-      watchId.current = null;
-    }
-  }, []);
+let snapshot: SharedLocSnapshot = {
+  location: null,
+  loading: false,
+  permissionState: 'unknown',
+  error: null,
+};
+const listeners = new Set<(next: SharedLocSnapshot) => void>();
+let watchId: number | null = null;
+let initialized = false;
 
-  const refreshLocation = useCallback(() => {
-    if (!navigator.geolocation) {
-      setPermissionState('unsupported');
-      setError('Your browser does not support location services.');
-      return;
-    }
-    setLoading(true);
-    setError(null);
-    navigator.geolocation.getCurrentPosition(
+const notify = (patch: Partial<SharedLocSnapshot>) => {
+  snapshot = { ...snapshot, ...patch };
+  for (const listener of listeners) listener(snapshot);
+};
+
+const startWatchingIfPermitted = async () => {
+  if (initialized) return;
+  initialized = true;
+  const state = await readPermission();
+  notify({ permissionState: state });
+  if (state === 'granted' && navigator.geolocation && watchId === null) {
+    watchId = navigator.geolocation.watchPosition(
       (position) => {
-        setLocation({
+        notify({
+          location: {
+            latitude: position.coords.latitude,
+            longitude: position.coords.longitude,
+            accuracyMeters: position.coords.accuracy,
+            timestamp: position.timestamp,
+          },
+          permissionState: 'granted',
+          loading: false,
+        });
+      },
+      (positionError) => {
+        notify({
+          error: errorMessage(positionError),
+          permissionState: positionError.code === positionError.PERMISSION_DENIED ? 'denied' : 'unknown',
+          loading: false,
+        });
+      },
+      { enableHighAccuracy: true, maximumAge: 10_000, timeout: 15_000 },
+    );
+  }
+};
+
+const triggerRefresh = () => {
+  if (!navigator.geolocation) {
+    notify({
+      permissionState: 'unsupported',
+      error: 'Your browser does not support location services.',
+    });
+    return;
+  }
+  notify({ loading: true, error: null });
+  navigator.geolocation.getCurrentPosition(
+    (position) => {
+      notify({
+        location: {
           latitude: position.coords.latitude,
           longitude: position.coords.longitude,
           accuracyMeters: position.coords.accuracy,
           timestamp: position.timestamp,
-        });
-        setPermissionState('granted');
-        setLoading(false);
-      },
-      (positionError) => {
-        setError(errorMessage(positionError));
-        setPermissionState(positionError.code === positionError.PERMISSION_DENIED ? 'denied' : 'unknown');
-        setLoading(false);
-      },
-      { enableHighAccuracy: true, maximumAge: 60_000, timeout: 10_000 },
-    );
-  }, []);
+        },
+        permissionState: 'granted',
+        loading: false,
+      });
+    },
+    (positionError) => {
+      notify({
+        error: errorMessage(positionError),
+        permissionState: positionError.code === positionError.PERMISSION_DENIED ? 'denied' : 'unknown',
+        loading: false,
+      });
+    },
+    { enableHighAccuracy: true, maximumAge: 60_000, timeout: 10_000 },
+  );
+};
+
+export function useCurrentLocation(): LocationState {
+  const [localState, setLocalState] = useState<SharedLocSnapshot>(() => snapshot);
 
   useEffect(() => {
-    let active = true;
-    void readPermission().then((state) => {
-      if (!active) return;
-      setPermissionState(state);
-      if (state === 'granted') {
-        stopWatching();
-        watchId.current = navigator.geolocation.watchPosition(
-          (position) => {
-            setLocation({
-              latitude: position.coords.latitude,
-              longitude: position.coords.longitude,
-              accuracyMeters: position.coords.accuracy,
-              timestamp: position.timestamp,
-            });
-            setPermissionState('granted');
-            setLoading(false);
-          },
-          (positionError) => {
-            setError(errorMessage(positionError));
-            setPermissionState(positionError.code === positionError.PERMISSION_DENIED ? 'denied' : 'unknown');
-            setLoading(false);
-          },
-          { enableHighAccuracy: true, maximumAge: 10_000, timeout: 15_000 },
-        );
+    listeners.add(setLocalState);
+    const timer = window.setTimeout(() => {
+      void startWatchingIfPermitted();
+    }, 300);
+    return () => {
+      window.clearTimeout(timer);
+      listeners.delete(setLocalState);
+      if (listeners.size === 0 && watchId !== null && navigator.geolocation) {
+        navigator.geolocation.clearWatch(watchId);
+        watchId = null;
+        initialized = false;
       }
-    });
-    return () => { active = false; stopWatching(); };
-  }, [stopWatching]);
+    };
+  }, []);
 
-  return { location, loading, permissionState, error, refreshLocation };
+  const refreshLocation = useCallback(() => {
+    triggerRefresh();
+  }, []);
+
+  return {
+    location: localState.location,
+    loading: localState.loading,
+    permissionState: localState.permissionState,
+    error: localState.error,
+    refreshLocation,
+  };
 }

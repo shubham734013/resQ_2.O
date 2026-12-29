@@ -13,7 +13,10 @@ export const listAuditLogsController = async (req: Request, res: Response): Prom
   const filter: Record<string, unknown> = {};
   if (entityType) filter['entityType'] = entityType;
   if (actorRole) filter['actorRole'] = actorRole;
-  if (action) filter['action'] = { $regex: action, $options: 'i' };
+  if (action) {
+    const escaped = action.slice(0, 80).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    filter['action'] = { $regex: escaped, $options: 'i' };
+  }
 
   const [items, total] = await Promise.all([
     AuditLogModel.find(filter).sort({ createdAt: -1 }).skip(skip).limit(limit).lean().exec(),

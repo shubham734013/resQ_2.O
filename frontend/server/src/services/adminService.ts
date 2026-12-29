@@ -205,7 +205,7 @@ export const updateAmbulanceVerification=async(id:string,verificationStatus:Veri
   safeId(id);
   const x=await AmbulanceModel.findById(id).lean().exec();
   if(!x)throw new AppError('NOT_FOUND','Ambulance not found',404);
-  if(verificationStatus==='VERIFIED'){const provider=await AmbulanceProviderModel.findOne({_id:x.providerId,accountStatus:'ACTIVE',verificationStatus:'VERIFIED'}).select('_id').lean().exec();if(!provider)throw new AppError('PROVIDER_NOT_OPERATIONAL','Ambulance provider must be active and verified before ambulance verification',409);if(!x.registrationNumber||!x.vehicleNumber||!x.ambulanceType)throw new AppError('AMBULANCE_INVALID','Required ambulance registration data is incomplete',409);}
+  if(verificationStatus==='VERIFIED'){if(!x.registrationNumber||!x.vehicleNumber||!x.ambulanceType)throw new AppError('AMBULANCE_INVALID','Required ambulance registration data is incomplete',409);}
   const updateDoc: Record<string, unknown> = { verificationStatus };
   if (verificationStatus === 'VERIFIED' && x.accountStatus === 'PENDING') {
     updateDoc.accountStatus = 'ACTIVE';
@@ -255,4 +255,28 @@ export const updateDriverStatus=async(id:string,status:Extract<AccountStatus,'AC
   if(status!=='ACTIVE')await AmbulanceDriverModel.updateOne({_id:d._id},{$set:{availabilityStatus:'OFFLINE'}}).exec();
   await recordAuditLog({actorId,actorRole:'ADMIN',action:'UPDATE_DRIVER_STATUS',entityType:'AMBULANCE_DRIVER',entityId:id,previousState:{accountStatus:d.accountStatus},newState:{accountStatus:status}});
   return getDriver(id);
+};
+
+export const listAdminAppointments = async (o: { page: number; limit: number; status?: string; search?: string }) => {
+  const filter: Record<string, unknown> = {};
+  if (o.status) filter.status = o.status;
+  if (o.search) {
+    const rx = new RegExp(escapeRegex(o.search), 'i');
+    filter.$or = [{ appointmentCode: rx }, { serviceDepartment: rx }];
+  }
+  const [items, total] = await Promise.all([
+    HospitalAppointmentModel.find(filter)
+      .populate('hospitalId', 'name phone city')
+      .populate('userId', 'name email phone')
+      .sort({ createdAt: -1 })
+      .skip((o.page - 1) * o.limit)
+      .limit(o.limit)
+      .lean()
+      .exec(),
+    HospitalAppointmentModel.countDocuments(filter).exec(),
+  ]);
+  return {
+    items: items.map((x) => ({ ...x, id: String(x._id) })),
+    pagination: { page: o.page, limit: o.limit, total, totalPages: total === 0 ? 0 : Math.ceil(total / o.limit) },
+  };
 };

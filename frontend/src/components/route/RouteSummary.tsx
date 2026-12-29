@@ -35,78 +35,103 @@ export const RouteSummary = ({
 }: RouteSummaryProps) => (
   <div className={`space-y-4 ${className}`}>
     {isEmergency && (
-      <div role="alert" className="p-3 bg-rose-50/90 border border-rose-200/90 rounded-xl flex items-start gap-2.5 text-xs text-rose-950">
-        <ShieldAlert className="w-4 h-4 text-rose-600 shrink-0 mt-0.5" />
+      <div role="alert" className="p-3.5 bg-rose-500/10 border border-rose-500/30 rounded-2xl flex items-start gap-2.5 text-xs text-rose-200">
+        <ShieldAlert className="w-4 h-4 text-rose-400 shrink-0 mt-0.5" />
         <div className="space-y-0.5">
-          <span className="font-bold text-rose-900 block">Emergency Navigation Route</span>
-          <p className="text-[11px] text-rose-800 leading-relaxed">
-            Prioritized route to the selected verified emergency facility. Facility intake and ambulance availability are not guaranteed.
+          <span className="font-bold text-rose-100 block">Emergency route</span>
+          <p className="text-[11px] text-rose-200/80 leading-relaxed">
+            Route to the hospital you chose. Confirm emergency admission availability before arrival if possible.
           </p>
         </div>
       </div>
     )}
 
-    <div className="bg-white border border-slate-200/90 rounded-xl p-4 sm:p-5 shadow-xs space-y-4">
+    <div className="bg-white/[0.03] border border-white/10 rounded-2xl p-4 sm:p-5 backdrop-blur-xl shadow-xl space-y-4">
       <div className="flex items-center justify-between gap-3">
         <div className="flex items-center gap-1.5 flex-wrap">
           {facility.emergencyAvailable ? (
-            <span className="inline-flex items-center gap-1 text-[11px] font-semibold px-2 py-0.5 rounded bg-rose-50 text-rose-800 border border-rose-200/80"><Flame className="w-3 h-3 text-rose-600" />Emergency Available</span>
+            <span className="inline-flex items-center gap-1 text-[11px] font-semibold px-2.5 py-0.5 rounded-full bg-rose-500/15 text-rose-300 border border-rose-500/25">
+              <Flame className="w-3 h-3 text-rose-400" />
+              Emergency care listed
+            </span>
           ) : (
-            <span className="text-[11px] font-medium px-2 py-0.5 rounded bg-slate-100 text-slate-700 border border-slate-200">Urgent Care</span>
+            <span className="text-[11px] font-medium px-2.5 py-0.5 rounded-full bg-white/[0.05] text-zinc-300 border border-white/10">
+              Urgent care
+            </span>
           )}
-          {facility.verified && <span className="inline-flex items-center gap-1 text-[11px] font-medium px-2 py-0.5 rounded bg-emerald-50 text-emerald-800 border border-emerald-200/80"><ShieldCheck className="w-3 h-3 text-emerald-600" />Verified</span>}
-          <span className="text-[11px] text-slate-500 bg-slate-50 border border-slate-200/60 px-2 py-0.5 rounded">{facility.openStatus || 'Open status unavailable'}</span>
+          {facility.verified && (
+            <span className="inline-flex items-center gap-1 text-[11px] font-medium px-2.5 py-0.5 rounded-full bg-emerald-500/10 text-emerald-300 border border-emerald-500/25">
+              <ShieldCheck className="w-3 h-3 text-emerald-400" />
+              Verified
+            </span>
+          )}
+          <span className="text-[11px] text-zinc-400 bg-white/[0.04] border border-white/10 px-2.5 py-0.5 rounded-full">
+            {facility.openStatus || 'Open status unavailable'}
+          </span>
         </div>
-        <div className="text-[11px] text-slate-400 font-mono">Updated {facility.lastUpdated}</div>
+        <div className="text-[11px] text-zinc-400 font-mono">Updated {facility.lastUpdated}</div>
       </div>
 
       <div>
-        <h2 className="text-lg sm:text-xl font-bold text-slate-900 leading-tight">{facility.name}</h2>
-        <p className="text-xs text-slate-500 mt-0.5">{facility.address}</p>
+        <h2 className="text-lg sm:text-xl font-bold text-white leading-tight">{facility.name}</h2>
+        <p className="text-xs text-zinc-400 mt-0.5">{facility.address}</p>
       </div>
 
-      <div className="bg-slate-50/80 border border-slate-200/70 rounded-lg p-3 text-xs space-y-2">
+      <div className="bg-white/[0.03] border border-white/10 rounded-xl p-3 text-xs space-y-2">
         <div className="flex items-start gap-2.5">
-          <CircleDot className="w-3.5 h-3.5 text-blue-600 shrink-0 mt-0.5" />
+          <CircleDot className="w-3.5 h-3.5 text-sky-400 shrink-0 mt-0.5" />
           <div className="min-w-0 flex-1">
-            <span className="text-[10px] uppercase font-bold tracking-wider text-slate-400 block">Current Location</span>
-            <p className="text-slate-700 truncate font-medium">{currentLocationName}</p>
+            <span className="text-[10px] font-mono uppercase font-bold tracking-wider text-zinc-400 block">Your place</span>
+            <p className="text-zinc-200 truncate font-medium">{currentLocationName}</p>
           </div>
         </div>
-        <div className="border-l-2 border-dashed border-slate-300 ml-1.5 h-3" />
+        <div className="border-l-2 border-dashed border-white/15 ml-1.5 h-3" />
         <div className="flex items-start gap-2.5">
-          <MapPin className="w-3.5 h-3.5 text-rose-600 shrink-0 mt-0.5" />
+          <MapPin className="w-3.5 h-3.5 text-rose-400 shrink-0 mt-0.5" />
           <div className="min-w-0 flex-1">
-            <span className="text-[10px] uppercase font-bold tracking-wider text-slate-400 block">Destination Facility</span>
-            <p className="text-slate-900 truncate font-semibold">{facility.name}</p>
+            <span className="text-[10px] font-mono uppercase font-bold tracking-wider text-zinc-400 block">Hospital</span>
+            <p className="text-white truncate font-semibold">{facility.name}</p>
           </div>
         </div>
       </div>
 
       <div className="grid grid-cols-3 gap-2.5 pt-1">
-        <div className="bg-slate-50 border border-slate-200/70 rounded-lg p-2.5 text-center">
-          <span className="text-[10px] font-semibold uppercase tracking-wider text-slate-400 block">Estimated Time</span>
-          <div className="flex items-center justify-center gap-1 mt-0.5"><Clock className="w-3.5 h-3.5 text-blue-600" /><span className="text-base sm:text-lg font-bold text-slate-900">{selectedRoute.duration}</span></div>
+        <div className="bg-white/[0.03] border border-white/10 rounded-xl p-2.5 text-center">
+          <span className="text-[10px] font-mono font-semibold uppercase tracking-wider text-zinc-400 block">Travel time</span>
+          <div className="flex items-center justify-center gap-1 mt-1">
+            <Clock className="w-3.5 h-3.5 text-rose-400" />
+            <span className="text-base sm:text-lg font-bold font-mono text-white">{selectedRoute.duration}</span>
+          </div>
         </div>
-        <div className="bg-slate-50 border border-slate-200/70 rounded-lg p-2.5 text-center">
-          <span className="text-[10px] font-semibold uppercase tracking-wider text-slate-400 block">Distance</span>
-          <div className="flex items-center justify-center gap-1 mt-0.5"><Navigation className="w-3.5 h-3.5 text-slate-600" /><span className="text-base sm:text-lg font-bold text-slate-900">{selectedRoute.distance}</span></div>
+        <div className="bg-white/[0.03] border border-white/10 rounded-xl p-2.5 text-center">
+          <span className="text-[10px] font-mono font-semibold uppercase tracking-wider text-zinc-400 block">Distance</span>
+          <div className="flex items-center justify-center gap-1 mt-1">
+            <Navigation className="w-3.5 h-3.5 text-sky-400" />
+            <span className="text-base sm:text-lg font-bold font-mono text-white">{selectedRoute.distance}</span>
+          </div>
         </div>
-        <div className="bg-slate-50 border border-slate-200/70 rounded-lg p-2.5 text-center">
-          <span className="text-[10px] font-semibold uppercase tracking-wider text-slate-400 block">Traffic Data</span>
-          <span className="text-xs sm:text-sm font-bold text-slate-800 mt-1 block">{selectedRoute.trafficCondition === 'unknown' ? 'Unavailable' : selectedRoute.trafficCondition}</span>
+        <div className="bg-white/[0.03] border border-white/10 rounded-xl p-2.5 text-center">
+          <span className="text-[10px] font-mono font-semibold uppercase tracking-wider text-zinc-400 block">Traffic</span>
+          <span className="text-xs sm:text-sm font-bold text-zinc-200 mt-1.5 block capitalize">
+            {selectedRoute.trafficCondition === 'unknown' ? 'Unavailable' : selectedRoute.trafficCondition}
+          </span>
         </div>
       </div>
 
-      <div className="text-[10px] text-slate-600 flex items-center gap-1.5 pt-1">
-        <Info className="w-3 h-3 text-slate-500 shrink-0" />
-        <span>Route distance, ETA, and traffic-aware routing are provided by Google Maps Platform.</span>
+      <div className="text-[10px] text-zinc-400 flex items-center gap-1.5 pt-1">
+        <Info className="w-3 h-3 text-zinc-400 shrink-0" />
+        <span>Live route telemetry with estimated travel time and traffic status.</span>
       </div>
     </div>
 
     <div className="flex flex-col sm:flex-row gap-2.5 pt-1">
-      <Button variant="secondary" size="lg" icon={<Phone className="w-4 h-4" />} onClick={onCallFacility} aria-label={`Call ${facility.name} at ${facility.phone}`} className="flex-1">Call Facility</Button>
-      <Button variant={isEmergency ? 'emergency' : 'primary'} size="lg" icon={<Navigation className="w-4 h-4" />} onClick={onStartNavigation} aria-label={`Start navigation to ${facility.name}`} className="flex-1 font-bold"><span>Start Navigation</span><ArrowRight className="w-4 h-4 ml-1" /></Button>
+      <Button variant="secondary" size="lg" icon={<Phone className="w-4 h-4" />} onClick={onCallFacility} aria-label={`Call ${facility.name} at ${facility.phone}`} className="flex-1">
+        Call hospital
+      </Button>
+      <Button variant={isEmergency ? 'emergency' : 'primary'} size="lg" icon={<Navigation className="w-4 h-4" />} onClick={onStartNavigation} aria-label={`Start directions to ${facility.name}`} className="flex-1 font-bold">
+        <span>Start directions</span>
+        <ArrowRight className="w-4 h-4 ml-1" />
+      </Button>
     </div>
   </div>
 );

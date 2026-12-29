@@ -9,15 +9,16 @@ import { geospatialRouter } from './routes/geospatialRoutes.js';
 import { facilityRouter } from './routes/facilityRoutes.js';
 import { geocodingRouter } from './routes/geocodingRoutes.js';
 import { placesRouter } from './routes/placesRoutes.js';
-import { ambulanceProviderRouter, ambulanceDriverRouter } from './routes/ambulanceOperationsRoutes.js';
+import { ambulanceDriverRouter } from './routes/ambulanceOperationsRoutes.js';
 import { emergencyRouter } from './routes/emergencyRoutes.js';
 import { realtimeRouter } from './routes/realtimeRoutes.js';
 import { trackingRouter } from './routes/trackingRoutes.js';
+import { publicEmergencyRouter } from './routes/publicEmergencyRoutes.js';
 import { userRouter } from './routes/userRoutes.js';
 import { hospitalCareRequestRouter } from './routes/hospitalCareRequestRoutes.js';
 import { appointmentRouter, hospitalAppointmentManagementRouter } from './routes/hospitalAppointmentRoutes.js';
 import { errorHandler } from './middlewares/errorHandler.js';
-import { getAllowedOrigins, mutationOriginGuard, originGuard, securityHeaders } from './middlewares/security.js';
+import { isOriginAllowed, mutationOriginGuard, originGuard, securityHeaders } from './middlewares/security.js';
 
 export const app=express();
 
@@ -31,8 +32,7 @@ app.use(securityHeaders);
 app.use(cors({
   origin: (origin, callback) => {
     if (!origin) { callback(null, true); return; }
-    const allowed = getAllowedOrigins();
-    if (allowed.includes(origin)) { callback(null, true); return; }
+    if (isOriginAllowed(origin)) { callback(null, true); return; }
     callback(new Error('CORS origin is not allowed'));
   },
   credentials: true,
@@ -55,11 +55,11 @@ app.use('/api/v1/facilities',facilityRouter);
 app.use('/api/v1/maps',mapsRouter);
 app.use('/api/v1/geocoding',geocodingRouter);
 app.use('/api/v1/places',placesRouter);
-app.use('/api/v1/ambulance-provider',ambulanceProviderRouter);
 app.use('/api/v1/ambulance-driver',ambulanceDriverRouter);
 app.use('/api/v1/emergencies',emergencyRouter);
 app.use('/api/v1/emergency',emergencyRouter);
 app.use('/api/v1/realtime',realtimeRouter);
 app.use('/api/v1/tracking',trackingRouter);
+app.use('/api/v1/public',publicEmergencyRouter);
 app.use((_req,res)=>{res.status(404).json({success:false,error:{code:'NOT_FOUND',message:'Route not found'}});});
 app.use(errorHandler);

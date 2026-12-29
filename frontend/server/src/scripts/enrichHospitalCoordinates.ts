@@ -2,7 +2,7 @@
  * ResQ Hospital Coordinate Enrichment Script
  *
  * Safely enriches hospital documents in MongoDB with verified coordinates
- * using the official Google Geocoding API.
+ * using the TomTom Search/Geocoding API.
  *
  * Rules:
  * - NEVER fabricates random, mock, or fake coordinates.
@@ -35,27 +35,12 @@ export interface EnrichmentResult {
   notes: string[];
 }
 
-interface GoogleGeocodeResponse {
-  status: string;
-  error_message?: string;
-  results?: Array<{
-    formatted_address?: string;
-    geometry?: {
-      location?: {
-        lat: number;
-        lng: number;
-      };
-      location_type?: string;
-    };
-  }>;
-}
-
 const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
 export async function enrichHospitalCoordinates(options: EnrichmentOptions = {}): Promise<EnrichmentResult> {
   const isDryRun = Boolean(options.dryRun);
   const limit = options.limit && options.limit > 0 ? options.limit : Infinity;
-  const apiKey = env.GOOGLE_GEOCODING_API_KEY || process.env.GOOGLE_GEOCODING_API_KEY;
+  const apiKey = env.TOMTOM_API_KEY || process.env.TOMTOM_API_KEY;
 
   const result: EnrichmentResult = {
     dryRun: isDryRun,
@@ -105,7 +90,7 @@ export async function enrichHospitalCoordinates(options: EnrichmentOptions = {})
   }
 
   if (!apiKey || apiKey.trim() === '') {
-    const msg = 'No GOOGLE_GEOCODING_API_KEY configured in environment. Skipping coordinate enrichment without fabricating data.';
+    const msg = 'No TOMTOM_API_KEY configured in environment. Skipping coordinate enrichment without fabricating data.';
     result.notes.push(msg);
     console.warn(`\n[WARNING] ${msg}`);
     return result;
@@ -124,97 +109,40 @@ export async function enrichHospitalCoordinates(options: EnrichmentOptions = {})
     }
 
     try {
-      const url = `https://maps.googleapis.com/maps/api/geocode/json?address=${encodeURIComponent(addressQuery)}&key=${apiKey}`;
+      const params = new URLSearchParams({ key: apiKey, limit: '1', countrySet: 'IN', language: 'en-US' });
+      const url = `https://api.tomtom.com/search/2/geocode/${encodeURIComponent(addressQuery)}.json?${params}`;
       const response = await fetch(url);
-      const data = (await response.json()) as GoogleGeocodeResponse;
+      const data = await response.json() as { results?: Array<{ address?: { freeformAddress?: string }; position?: { lat?: number; lon?: number } }> };
+      const topResult = data.results?.[0];
+      const lat = topResult?.position?.lat;
+      const lng = topResult?.position?.lon;
 
-      if (data.status === 'REQUEST_DENIED') {
-        // Try fallback to Google Places API which has active authorization
-        const { searchGooglePlaces } = await import('../services/placesService.js');
-        const places = await searchGooglePlaces(addressQuery);
-        const topPlace = places[0];
-        if (topPlace && topPlace.location && typeof topPlace.location.latitude === 'number' && typeof topPlace.location.longitude === 'number') {
-          const { latitude: lat, longitude: lng } = topPlace.location;
-          const updateSet: Record<string, unknown> = {
-            latitude: lat,
-            longitude: lng,
-            location: {
-              type: 'Point',
-              coordinates: [lng, lat],
-            },
-          };
-          if (topPlace.formattedAddress) {
-            updateSet.formattedAddress = topPlace.formattedAddress;
-          }
-          if (isDryRun) {
-            console.log(`[DRY-RUN (Places Fallback)] Hospital "${hospital.name}" (${hospital._id}) -> lat=${lat}, lng=${lng}`);
-            result.enriched++;
-          } else {
-            await HospitalModel.collection.updateOne({ _id: hospital._id }, { $set: updateSet });
-            console.log(`Enriched hospital via Places API "${hospital.name}" (${hospital._id}) -> [${lat}, ${lng}]`);
-            result.enriched++;
-          }
-          await sleep(200);
-          continue;
-        }
-
-        result.billingBlocked = true;
-        const reason = data.error_message || 'API request denied by Google Cloud';
-        result.notes.push(`Google Geocoding API blocked: ${reason}`);
-        console.warn(`\n[GEOCODING NOTICE] Google Geocoding API returned REQUEST_DENIED and Places fallback found no match:`);
-        console.warn(`Details: ${reason}`);
-        console.warn('Real coordinates were not fabricated. The remaining hospitals remain in PENDING geocoding status.\n');
-        break; // Stop further calls to avoid repeated denied requests
-      }
-
-      if (data.status === 'OK' && data.results && data.results.length > 0) {
-        const topResult = data.results[0];
-        const location = topResult?.geometry?.location;
-
-        if (topResult && location && typeof location.lat === 'number' && typeof location.lng === 'number') {
-          const { lat, lng } = location;
-
-          // Strict coordinate sanity check
-          if (lat < -90 || lat > 90 || lng < -180 || lng > 180) {
-            result.failed++;
-            result.notes.push(`Hospital ${String(hospital._id)}: Geocoded coordinates [${lat}, ${lng}] out of bounds`);
-            continue;
-          }
-
-          const updateSet: Record<string, unknown> = {
-            latitude: lat,
-            longitude: lng,
-            location: {
-              type: 'Point',
-              coordinates: [lng, lat], // GeoJSON order: [longitude, latitude]
-            },
-          };
-
-          if (topResult.formatted_address) {
-            updateSet.formattedAddress = topResult.formatted_address;
-          }
-
-          if (isDryRun) {
-            console.log(`[DRY-RUN] Hospital "${hospital.name}" (${hospital._id}) would receive coordinates: lat=${lat}, lng=${lng}`);
-            result.enriched++;
-          } else {
-            await HospitalModel.collection.updateOne({ _id: hospital._id }, { $set: updateSet });
-            console.log(`Enriched hospital "${hospital.name}" (${hospital._id}) -> [${lat}, ${lng}]`);
-            result.enriched++;
-          }
-        } else {
-          result.failed++;
-          result.notes.push(`Hospital ${String(hospital._id)}: No geometry returned`);
-        }
-      } else if (data.status === 'ZERO_RESULTS') {
-        result.skipped++;
-        result.notes.push(`Hospital ${String(hospital._id)}: ZERO_RESULTS for "${addressQuery}"`);
-      } else {
+      if (!response.ok || typeof lat !== 'number' || typeof lng !== 'number') {
         result.failed++;
-        result.notes.push(`Hospital ${String(hospital._id)}: Status "${data.status}"`);
+        result.notes.push(`Hospital ${String(hospital._id)}: TomTom geocoding returned no match`);
+        continue;
+      }
+      if (lat < -90 || lat > 90 || lng < -180 || lng > 180) {
+        result.failed++;
+        result.notes.push(`Hospital ${String(hospital._id)}: Geocoded coordinates [${lat}, ${lng}] out of bounds`);
+        continue;
       }
 
-      // Small throttle to stay within API rate limits
+      const updateSet: Record<string, unknown> = {
+        latitude: lat,
+        longitude: lng,
+        location: { type: 'Point', coordinates: [lng, lat] },
+      };
+      if (topResult!.address?.freeformAddress) updateSet.formattedAddress = topResult!.address.freeformAddress;
+
+      if (isDryRun) {
+        console.log(`[DRY-RUN] Hospital "${hospital.name}" (${hospital._id}) would receive coordinates: lat=${lat}, lng=${lng}`);
+        result.enriched++;
+      } else {
+        await HospitalModel.collection.updateOne({ _id: hospital._id }, { $set: updateSet });
+        console.log(`Enriched hospital "${hospital.name}" (${hospital._id}) -> [${lat}, ${lng}]`);
+        result.enriched++;
+      }
       await sleep(200);
     } catch (err) {
       result.failed++;

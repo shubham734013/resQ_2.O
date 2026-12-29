@@ -16,6 +16,7 @@ type EmergencySchemasModule = typeof import('./schemas/emergency.js');
 type FacilitySchemasModule = typeof import('./schemas/facility.js');
 type MapsSchemasModule = typeof import('./schemas/maps.js');
 type FacilityServiceModule = typeof import('./services/facilityService.js');
+type GeospatialServiceModule = typeof import('./services/geospatialService.js');
 type FacilityRoutesModule = typeof import('./routes/facilityRoutes.js');
 type GeospatialRoutesModule = typeof import('./routes/geospatialRoutes.js');
 type MapsRoutesModule = typeof import('./routes/mapsRoutes.js');
@@ -30,6 +31,8 @@ const {
 const { facilitySearchQuerySchema }: FacilitySchemasModule = await import('./schemas/facility.js');
 const { routeRequestSchema, nearbyQuerySchema }: MapsSchemasModule = await import('./schemas/maps.js');
 const { hospitalToFacility }: FacilityServiceModule = await import('./services/facilityService.js');
+const { buildUserNearbyAmbulanceFilter }: GeospatialServiceModule = await import('./services/geospatialService.js');
+const { env } = await import('./config/env.js');
 const { facilityRouter }: FacilityRoutesModule = await import('./routes/facilityRoutes.js');
 const { geospatialRouter }: GeospatialRoutesModule = await import('./routes/geospatialRoutes.js');
 const { mapsRouter }: MapsRoutesModule = await import('./routes/mapsRoutes.js');
@@ -125,17 +128,25 @@ test('hospitalToFacility correctly transforms GeoJSON coordinates and statuses',
   assert.equal(facility.address, '42 Sector 5, Jaipur, Rajasthan, India');
 });
 
-test('public facility router does not enforce top-level authenticate middleware', () => {
+test('facility search is public while facility details remain authenticated', () => {
   // Inspect router stack
-  const stack = (facilityRouter as unknown as { stack: Array<{ route?: { path: string; methods: Record<string, boolean> }; handle: { name: string } }> }).stack;
+  const stack = (facilityRouter as unknown as {
+    stack: Array<{
+      route?: { path: string; methods: Record<string, boolean>; stack: Array<{ handle: { name: string } }> };
+      handle: { name: string };
+    }>;
+  }).stack;
   // None of the middleware layers before routes should be named 'authenticate'
   const middlewareNames = stack.filter((layer) => !layer.route).map((layer) => layer.handle.name);
   assert.equal(middlewareNames.includes('authenticate'), false);
 
   // Routes /search and /:id should exist
-  const routes = stack.filter((layer) => layer.route).map((layer) => layer.route!.path);
-  assert.equal(routes.includes('/search'), true);
-  assert.equal(routes.includes('/:id'), true);
+  const searchRoute = stack.find((layer) => layer.route?.path === '/search')?.route;
+  const facilityDetailRoute = stack.find((layer) => layer.route?.path === '/:id')?.route;
+  assert.ok(searchRoute);
+  assert.ok(facilityDetailRoute);
+  assert.equal(searchRoute.stack.some((layer) => layer.handle.name === 'authenticate'), false);
+  assert.equal(facilityDetailRoute.stack.some((layer) => layer.handle.name === 'authenticate'), true);
 });
 
 test('public maps and geocoding routers do not enforce authenticate middleware', () => {
@@ -160,6 +171,31 @@ test('geospatial router separates public facilities from authenticated ambulance
   assert.ok(ambulanceLayer);
   const ambulanceHandlers = ambulanceLayer.route!.stack.map((s) => s.handle.name);
   assert.equal(ambulanceHandlers.includes('authenticate'), true);
+});
+
+test('user nearby ambulance filter selects fresh, verified available units by distance', () => {
+  const now = new Date('2026-06-20T12:00:00.000Z');
+  const query = nearbyQuerySchema.parse({
+    latitude: 26.9124,
+    longitude: 75.7873,
+    radius: 15000,
+    limit: 8,
+  });
+  const filter = buildUserNearbyAmbulanceFilter(query, now);
+
+  assert.equal(filter.currentStatus, 'AVAILABLE');
+  assert.equal(filter.accountStatus, 'ACTIVE');
+  assert.equal(filter.verificationStatus, 'VERIFIED');
+  assert.deepEqual(filter.location, {
+    $near: {
+      $geometry: { type: 'Point', coordinates: [75.7873, 26.9124] },
+      $maxDistance: 15000,
+    },
+  });
+  assert.deepEqual(filter.locationUpdatedAt, {
+    $gte: new Date(now.getTime() - env.DRIVER_LOCATION_STALE_AFTER_MS),
+    $lte: now,
+  });
 });
 
 test('emergency router middleware contract enforces authentication and USER role', async () => {

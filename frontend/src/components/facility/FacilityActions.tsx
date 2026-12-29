@@ -3,6 +3,7 @@ import { useNavigate } from 'react-router-dom';
 import { Bookmark, BookmarkCheck, Navigation, Phone, ShieldAlert, Building2, Calendar } from 'lucide-react';
 import type { Facility } from '../../types/facility';
 import { useRemoveSavedFacility, useSaveFacility, useSavedFacilities } from '../../hooks/useUser';
+import { CrossfadeIconButton } from '../common/Microinteractions';
 import { CareRequestModal } from './CareRequestModal';
 import { AppointmentBookingModal } from './AppointmentBookingModal';
 
@@ -27,10 +28,7 @@ export const FacilityActions = ({
   const saved = useSavedFacilities();
   const save = useSaveFacility();
   const remove = useRemoveSavedFacility();
-  const isServerSaved = Boolean(saved.data?.items.some((item) => item.id === facility.id));
-  const [overrideSaved, setOverrideSaved] = useState<boolean | null>(null);
-  const isSaved = overrideSaved ?? isServerSaved;
-
+  const isSaved = Boolean(saved.data?.items.some((item) => item.id === facility.id));
   const [isCareRequestOpen, setIsCareRequestOpen] = useState(false);
   const [isAppointmentOpen, setIsAppointmentOpen] = useState(false);
 
@@ -52,9 +50,9 @@ export const FacilityActions = ({
 
   const toggleSaved = () => {
     if (isSaved) {
-      remove.mutate(facility.id, { onSuccess: () => setOverrideSaved(false) });
+      remove.mutate(facility.id);
     } else {
-      save.mutate(facility.id, { onSuccess: () => setOverrideSaved(true) });
+      save.mutate(facility.id);
     }
   };
 
@@ -72,10 +70,10 @@ export const FacilityActions = ({
             <div className="p-4 bg-rose-500/10 border border-rose-500/20 rounded-2xl space-y-2.5 text-xs text-rose-300 backdrop-blur-md shadow-xl">
               <div className="flex items-center gap-2 font-semibold text-rose-200">
                 <ShieldAlert className="w-4 h-4 text-rose-400 shrink-0" />
-                <span>Emergency Coordination Flow Active</span>
+                <span>Emergency help is open</span>
               </div>
               <p className="text-[11px] text-zinc-300 leading-relaxed">
-                You selected this facility from the Emergency Flow. Confirm coordination to lock in triage telemetry.
+                You chose this hospital for emergency help. Confirm to send your request.
               </p>
               <button
                 type="button"
@@ -96,7 +94,7 @@ export const FacilityActions = ({
                 className="flex items-center justify-center gap-2 py-3 px-4 rounded-xl border border-white/10 bg-white/[0.04] hover:bg-white/[0.08] text-xs font-semibold text-zinc-200 transition cursor-pointer"
               >
                 <Building2 className="w-4 h-4 text-rose-400" />
-                <span>Request Care</span>
+                <span>Ask for care</span>
               </button>
               <button
                 type="button"
@@ -104,7 +102,7 @@ export const FacilityActions = ({
                 className="flex items-center justify-center gap-2 py-3 px-4 rounded-xl border border-white/10 bg-white/[0.04] hover:bg-white/[0.08] text-xs font-semibold text-zinc-200 transition cursor-pointer"
               >
                 <Calendar className="w-4 h-4 text-emerald-400" />
-                <span>Book Appointment</span>
+                <span>Book a visit</span>
               </button>
             </div>
           )}
@@ -120,19 +118,21 @@ export const FacilityActions = ({
               <span>Call</span>
             </button>
 
-            <button
-              type="button"
+            <CrossfadeIconButton
+              active={isSaved}
+              pending={save.isPending || remove.isPending}
+              confirmed={save.isSuccess || remove.isSuccess}
               onClick={toggleSaved}
-              disabled={save.isPending || remove.isPending}
-              className={`flex items-center justify-center gap-1.5 py-3 px-4 rounded-xl border text-xs font-semibold transition cursor-pointer disabled:opacity-50 ${
+              activeIcon={<BookmarkCheck className="w-4 h-4 text-emerald-400" />}
+              inactiveIcon={<Bookmark className="w-4 h-4 text-zinc-300" />}
+              activeLabel="Remove saved hospital"
+              inactiveLabel="Save hospital"
+              className={`border ${
                 isSaved
-                  ? 'border-emerald-500/30 bg-emerald-500/10 text-emerald-300'
-                  : 'border-white/10 bg-white/[0.04] hover:bg-white/[0.08] text-zinc-300'
+                  ? 'border-emerald-500/30 bg-emerald-500/10'
+                  : 'border-white/10 bg-white/[0.04] hover:bg-white/[0.08]'
               }`}
-            >
-              {isSaved ? <BookmarkCheck className="w-4 h-4 text-emerald-400" /> : <Bookmark className="w-4 h-4" />}
-              <span>{isSaved ? 'Saved' : 'Save'}</span>
-            </button>
+            />
 
             <button
               type="button"
@@ -140,7 +140,7 @@ export const FacilityActions = ({
               className="flex-1 flex items-center justify-center gap-2 py-3 px-4 rounded-xl bg-gradient-to-r from-rose-600 to-rose-500 hover:from-rose-500 hover:to-rose-600 text-white font-semibold text-xs shadow-lg shadow-rose-950/50 hover:scale-[1.01] active:scale-[0.99] transition cursor-pointer"
             >
               <Navigation className="w-4 h-4" />
-              <span>Get Directions</span>
+              <span>Get directions</span>
             </button>
           </div>
         </div>

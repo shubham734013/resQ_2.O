@@ -16,16 +16,22 @@ const mapRoute = (route: Awaited<ReturnType<typeof mapsApi.route>>['routes'][num
       ? 'moderate'
       : 'unknown',
   summary: route.summary,
-  viaRoute: 'Google route',
+  viaRoute: route.viaRoute || 'TomTom route',
   isRecommended: route.recommended,
   polylinePoints: route.polyline.map((p) => ({ x: 0, y: 0, latitude: p.latitude, longitude: p.longitude })),
-  googlePath: route.polyline,
+  mapPath: route.polyline,
   instructions: route.instructions,
 });
 
 export function useAmbulanceRoute(origin: Coordinate | null, destination: Coordinate | null, enabled = true) {
   const query = useQuery({
-    queryKey: ['ambulance-google-route', origin ? origin.latitude.toFixed(3) : null, origin ? origin.longitude.toFixed(3) : null, destination?.latitude, destination?.longitude],
+    queryKey: [
+      'ambulance-tomtom-route',
+      origin ? origin.latitude.toFixed(4) : null,
+      origin ? origin.longitude.toFixed(4) : null,
+      destination ? destination.latitude.toFixed(4) : null,
+      destination ? destination.longitude.toFixed(4) : null,
+    ],
     queryFn: () => mapsApi.route({
       origin: origin as Coordinate,
       destination: destination as Coordinate,
@@ -33,7 +39,8 @@ export function useAmbulanceRoute(origin: Coordinate | null, destination: Coordi
       routingPreference: 'TRAFFIC_AWARE',
     }),
     enabled: Boolean(enabled && origin && destination),
-    staleTime: 30_000,
+    staleTime: (q) => (q.state.data?.isFallback ? 0 : 60_000),
+    placeholderData: (previousData) => previousData,
     retry: 1,
   });
 

@@ -10,32 +10,36 @@ import {
   XCircle,
   Clock,
   TrendingUp,
-  TrendingDown,
   RefreshCw,
   MapPin,
   Activity,
-  Star,
-  Bell,
   Phone,
   Flame,
+  Zap,
 } from 'lucide-react';
 import { MapView } from '../../components/map/MapView';
-import { Button } from '../../components/common/Button';
+import { darkMapStyle } from '../../components/map/darkMapStyle';
+import {
+  AdminBadge,
+  AdminButton,
+  AdminErrorBanner,
+  SparkWave,
+  type MetricSparkTone,
+} from '../../components/admin/AdminPrimitives';
 import { DEFAULT_JAIPUR_COORDINATES } from '../../types/maps';
 import { adminApi } from '../../services/adminApi';
 import { useAuth } from '../../context/AuthContext';
 import type { AdminOverview } from '../../types/adminManagement';
 
-// ─── helpers ──────────────────────────────────────────────────────────────────
 const fmt = (n: number) =>
   n >= 1_000_000
     ? `${(n / 1_000_000).toFixed(1)}M`
     : n >= 1_000
-    ? `${(n / 1_000).toFixed(1)}K`
-    : String(n);
+      ? `${(n / 1_000).toFixed(1)}K`
+      : String(n);
 
 function useClock() {
-  const [now, setNow] = useState(new Date());
+  const [now, setNow] = useState(() => new Date());
   useEffect(() => {
     const id = setInterval(() => setNow(new Date()), 1000);
     return () => clearInterval(id);
@@ -43,42 +47,7 @@ function useClock() {
   return now;
 }
 
-// ─── Sparkline (plain SVG, no deps) ──────────────────────────────────────────
-const Sparkline = ({
-  data,
-  color = '#10b981',
-  h = 28,
-  w = 80,
-}: {
-  data: number[];
-  color?: string;
-  h?: number;
-  w?: number;
-}) => {
-  if (data.length < 2) return null;
-  const min = Math.min(...data);
-  const max = Math.max(...data);
-  const range = max - min || 1;
-  const step = w / (data.length - 1);
-  const pts = data
-    .map((v, i) => `${i * step},${h - ((v - min) / range) * h}`)
-    .join(' ');
-  return (
-    <svg width={w} height={h} viewBox={`0 0 ${w} ${h}`} className="shrink-0">
-      <polyline
-        points={pts}
-        fill="none"
-        stroke={color}
-        strokeWidth="2"
-        strokeLinecap="round"
-        strokeLinejoin="round"
-      />
-    </svg>
-  );
-};
-
-// ─── Donut chart (plain SVG) ──────────────────────────────────────────────────
-const DONUT_COLORS = ['#3b82f6', '#10b981', '#f59e0b', '#8b5cf6'];
+const DONUT_COLORS = ['#38bdf8', '#10b981', '#f59e0b'];
 const DonutChart = ({
   segments,
   total,
@@ -111,128 +80,112 @@ const DonutChart = ({
     );
   });
   return (
-    <svg width={120} height={120} viewBox="0 0 120 120">
-      <circle cx={cx} cy={cy} r={r} fill="none" stroke="#f1f5f9" strokeWidth="14" />
+    <svg width={120} height={120} viewBox="0 0 120 120" className="shrink-0">
+      <circle cx={cx} cy={cy} r={r} fill="none" stroke="rgba(255,255,255,0.08)" strokeWidth="14" />
       {arcs}
-      <text x={cx} y={cy - 6} textAnchor="middle" fontSize="13" fontWeight="700" fill="#0f172a">
+      <text x={cx} y={cy - 5} textAnchor="middle" fontSize="14" fontWeight="700" fill="#fafafa" fontFamily="monospace">
         {fmt(total)}
       </text>
-      <text x={cx} y={cy + 10} textAnchor="middle" fontSize="9" fill="#64748b">
+      <text x={cx} y={cy + 11} textAnchor="middle" fontSize="9" fill="#a1a1aa">
         Total
       </text>
     </svg>
   );
 };
 
-// ─── Bar chart (last 7 days mock) ────────────────────────────────────────────
-const BarChart7Days = ({ data }: { data: { day: string; total: number; resolved: number; cancelled: number }[] }) => {
+const BarChart7Days = ({ data }: { data: { day: string; total: number }[] }) => {
   const maxVal = Math.max(...data.map((d) => d.total), 1);
-  const barH = 80;
+  const barH = 84;
   return (
-    <div className="flex items-end justify-between gap-1 h-[90px] px-1">
+    <div className="flex h-[108px] items-end justify-between gap-2 px-1">
       {data.map((d) => (
-        <div key={d.day} className="flex flex-col items-center gap-1 flex-1">
-          <div className="relative flex items-end gap-0.5 w-full justify-center" style={{ height: barH }}>
+        <div key={d.day} className="flex flex-1 flex-col items-center gap-1.5">
+          <div className="relative flex w-full items-end justify-center" style={{ height: barH }}>
             <div
-              className="w-2 rounded-t bg-blue-500"
-              style={{ height: `${(d.total / maxVal) * barH}px` }}
-              title={`Total: ${d.total}`}
-            />
-            <div
-              className="w-2 rounded-t bg-emerald-400"
-              style={{ height: `${(d.resolved / maxVal) * barH}px` }}
-              title={`Resolved: ${d.resolved}`}
-            />
-            <div
-              className="w-2 rounded-t bg-rose-400"
-              style={{ height: `${(d.cancelled / maxVal) * barH}px` }}
-              title={`Cancelled: ${d.cancelled}`}
+              className="w-4 rounded-t bg-gradient-to-t from-rose-600 to-rose-400 transition-all"
+              style={{
+                height: `${d.total > 0 ? Math.max((d.total / maxVal) * barH, 4) : 2}px`,
+                opacity: d.total > 0 ? 1 : 0.2,
+              }}
+              title={`${d.day}: ${d.total} requests`}
             />
           </div>
-          <span className="text-[9px] text-slate-400 font-medium">{d.day}</span>
+          <span className="font-mono text-[10px] font-medium text-zinc-400">{d.day}</span>
         </div>
       ))}
     </div>
   );
 };
 
-// ─── Static placeholder data ──────────────────────────────────────────────────
-const MOCK_7_DAYS = [
-  { day: 'Mon', total: 38, resolved: 30, cancelled: 4 },
-  { day: 'Tue', total: 52, resolved: 44, cancelled: 5 },
-  { day: 'Wed', total: 45, resolved: 36, cancelled: 6 },
-  { day: 'Thu', total: 63, resolved: 51, cancelled: 7 },
-  { day: 'Fri', total: 71, resolved: 58, cancelled: 8 },
-  { day: 'Sat', total: 59, resolved: 47, cancelled: 9 },
-  { day: 'Sun', total: 48, resolved: 40, cancelled: 5 },
-];
+const plainLabel = (value: string) =>
+  value.replaceAll('_', ' ').toLowerCase().replace(/\b\w/g, (letter) => letter.toUpperCase());
 
-const MOCK_SOS = [
-  { id: '1', time: '2 min ago', type: 'Cardiac Arrest', location: 'Malviya Nagar, Jaipur', priority: 'HIGH' },
-  { id: '2', time: '5 min ago', type: 'Road Accident', location: 'Ajmer Road, Jaipur', priority: 'HIGH' },
-  { id: '3', time: '11 min ago', type: 'Breathing Issues', location: 'Mansarovar, Jaipur', priority: 'MEDIUM' },
-  { id: '4', time: '18 min ago', type: 'Stroke', location: 'C-Scheme, Jaipur', priority: 'HIGH' },
-  { id: '5', time: '22 min ago', type: 'Burn Injury', location: 'Vaishali Nagar, Jaipur', priority: 'MEDIUM' },
-];
-
-const MOCK_HOSPITALS = [
-  { rank: 1, name: 'SMS Medical College', completed: 312, avgResponse: '3.8 min', rating: 4.9 },
-  { rank: 2, name: 'Fortis Escorts, Jaipur', completed: 278, avgResponse: '4.1 min', rating: 4.8 },
-  { rank: 3, name: 'Manipal Hospitals', completed: 241, avgResponse: '4.5 min', rating: 4.7 },
-  { rank: 4, name: 'Narayana Multispeciality', completed: 198, avgResponse: '5.0 min', rating: 4.6 },
-  { rank: 5, name: 'Apollo Spectra, JP', completed: 165, avgResponse: '5.2 min', rating: 4.5 },
-];
-
-const MOCK_PROVIDERS = [
-  { rank: 1, name: 'CityMed Ambulance', trips: 441, completionPct: 96.2, rating: 4.9 },
-  { rank: 2, name: 'RapidCare EMS', trips: 389, completionPct: 94.8, rating: 4.8 },
-  { rank: 3, name: 'Rajasthan Life Guard', trips: 312, completionPct: 93.1, rating: 4.6 },
-  { rank: 4, name: 'SafeRide Medics', trips: 267, completionPct: 91.4, rating: 4.5 },
-  { rank: 5, name: 'QuickResponse Pvt', trips: 203, completionPct: 89.7, rating: 4.3 },
-];
-
-const MOCK_ACTIVITIES = [
-  { id: '1', icon: '🚨', msg: 'SOS dispatched → SMS Hospital (Cardiac)', time: '1 min ago', color: 'bg-red-100 text-red-700' },
-  { id: '2', icon: '✅', msg: 'Emergency resolved — Ajmer Road (Trauma)', time: '4 min ago', color: 'bg-emerald-100 text-emerald-700' },
-  { id: '3', icon: '🏥', msg: 'New hospital registered: Pratap Med Centre', time: '12 min ago', color: 'bg-blue-100 text-blue-700' },
-  { id: '4', icon: '🚑', msg: 'Ambulance RJ-14-A-2211 went online', time: '18 min ago', color: 'bg-amber-100 text-amber-700' },
-  { id: '5', icon: '👤', msg: '3 new citizen accounts verified', time: '25 min ago', color: 'bg-purple-100 text-purple-700' },
-  { id: '6', icon: '⚡', msg: 'SOS escalated — no driver available', time: '31 min ago', color: 'bg-red-100 text-red-700' },
-  { id: '7', icon: '🔒', msg: 'Provider CityMed Ambulance suspended', time: '42 min ago', color: 'bg-slate-100 text-slate-700' },
-];
-
-// ─── Stat Card ────────────────────────────────────────────────────────────────
 interface StatCardProps {
   label: string;
   value: string | number;
-  detail?: string;
+  detail: string;
   icon: React.ReactNode;
   iconBg: string;
-  trend?: number; // positive = up, negative = down
-  sparkData?: number[];
-  sparkColor?: string;
+  sparkTone: MetricSparkTone;
+  detailClass?: string;
+  cardGlow?: string;
 }
-const StatCard = ({ label, value, detail, icon, iconBg, trend, sparkData, sparkColor }: StatCardProps) => (
-  <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-xs flex flex-col gap-3">
-    <div className="flex items-start justify-between">
-      <div className={`flex h-10 w-10 items-center justify-center rounded-xl ${iconBg}`}>{icon}</div>
-      {sparkData && <Sparkline data={sparkData} color={sparkColor} />}
-    </div>
-    <div>
-      <p className="text-2xl font-black text-slate-950">{fmt(Number(value))}</p>
-      <p className="text-xs font-semibold text-slate-500 mt-0.5">{label}</p>
-      {detail && <p className="text-[11px] text-slate-400 mt-0.5">{detail}</p>}
-    </div>
-    {trend !== undefined && (
-      <div className={`flex items-center gap-1 text-[11px] font-semibold ${trend >= 0 ? 'text-emerald-700' : 'text-rose-600'}`}>
-        {trend >= 0 ? <TrendingUp className="h-3 w-3" /> : <TrendingDown className="h-3 w-3" />}
-        {Math.abs(trend)}% this week
+
+const SPARK_GLOWS: Record<MetricSparkTone, string> = {
+  sky: 'bg-sky-500/20',
+  emerald: 'bg-emerald-500/20',
+  amber: 'bg-amber-500/22',
+  rose: 'bg-rose-500/20',
+  zinc: 'bg-zinc-400/12',
+};
+
+const ICON_BORDERS: Record<MetricSparkTone, string> = {
+  sky: 'border-sky-500/25',
+  emerald: 'border-emerald-500/25',
+  amber: 'border-amber-500/25',
+  rose: 'border-rose-500/25',
+  zinc: 'border-white/10',
+};
+
+const StatCard = ({
+  label,
+  value,
+  detail,
+  icon,
+  iconBg,
+  sparkTone,
+  detailClass = 'text-emerald-400',
+  cardGlow = '',
+}: StatCardProps) => (
+  <div
+    className={`relative overflow-hidden rounded-2xl border border-white/10 bg-[#0d0e12]/90 p-5 backdrop-blur-xl transition-all hover:border-white/20 hover:bg-white/[0.04] ${cardGlow}`}
+  >
+    {/* Bottom-right color-matched atmospheric glow & glowing sparkline */}
+    <div
+      className={`pointer-events-none absolute -bottom-10 -right-8 h-32 w-32 rounded-full blur-2xl ${SPARK_GLOWS[sparkTone]}`}
+    />
+    <SparkWave
+      tone={sparkTone}
+      className="pointer-events-none absolute bottom-1 right-0 h-20 w-[64%] opacity-95"
+    />
+
+    <div className="relative z-10">
+      <div
+        className={`flex h-10 w-10 items-center justify-center rounded-xl border ${ICON_BORDERS[sparkTone]} ${iconBg}`}
+      >
+        {icon}
       </div>
-    )}
+      <div className="mt-4">
+        <p className="font-sans text-[32px] font-bold leading-none tracking-tight text-white tabular-nums">
+          {fmt(Number(value))}
+        </p>
+        <p className="mt-1.5 text-xs font-medium text-zinc-400">{label}</p>
+      </div>
+      <p className={`mt-2.5 truncate text-[11px] font-medium ${detailClass}`}>{detail}</p>
+    </div>
   </div>
 );
 
-// ─── Main Dashboard ───────────────────────────────────────────────────────────
 export const AdminDashboardPage = () => {
   const { user } = useAuth();
   const now = useClock();
@@ -253,6 +206,39 @@ export const AdminDashboardPage = () => {
     queryFn: () => adminApi.ambulances({ page: 1, limit: 50 }),
   });
 
+  const emergenciesQ = useQuery({
+    queryKey: ['admin-dashboard-emergencies'],
+    queryFn: () => adminApi.emergencies({ page: 1, limit: 25 }),
+    refetchInterval: 30_000,
+  });
+
+  const sevenDayRange = useMemo(() => {
+    const end = new Date();
+    const start = new Date(end);
+    start.setUTCDate(start.getUTCDate() - 6);
+    return {
+      from: `${start.toISOString().slice(0, 10)}T00:00:00.000Z`,
+      to: `${end.toISOString().slice(0, 10)}T23:59:59.999Z`,
+    };
+  }, []);
+
+  const reportsEmergenciesQ = useQuery({
+    queryKey: ['admin-dashboard-reports-emergencies', sevenDayRange.from],
+    queryFn: () => adminApi.reportsEmergencies(sevenDayRange),
+    staleTime: 60_000,
+  });
+
+  const providersQ = useQuery({
+    queryKey: ['admin-dashboard-providers'],
+    queryFn: () => adminApi.providers({ page: 1, limit: 5 }),
+  });
+
+  const auditLogsQ = useQuery({
+    queryKey: ['admin-dashboard-audit-logs'],
+    queryFn: () => adminApi.auditLogs({ page: 1, limit: 7 }),
+    refetchInterval: 30_000,
+  });
+
   const d: Partial<AdminOverview> = overviewQ.data ?? {};
 
   const hospitalMarkers = useMemo(
@@ -268,7 +254,7 @@ export const AdminDashboardPage = () => {
           subtitle: h.hospitalType,
           isEmergency: h.emergencyAvailability === 'AVAILABLE',
         })),
-    [hospitalsQ.data]
+    [hospitalsQ.data],
   );
 
   const ambulanceMarkers = useMemo(
@@ -279,7 +265,7 @@ export const AdminDashboardPage = () => {
             typeof a.currentLatitude === 'number' &&
             typeof a.currentLongitude === 'number' &&
             Number.isFinite(a.currentLatitude) &&
-            Number.isFinite(a.currentLongitude)
+            Number.isFinite(a.currentLongitude),
         )
         .map((a) => ({
           id: a.id,
@@ -294,14 +280,15 @@ export const AdminDashboardPage = () => {
             isAvailable: a.currentStatus === 'AVAILABLE',
           },
         })),
-    [ambulancesQ.data]
+    [ambulancesQ.data],
   );
 
   const allMarkers = [...hospitalMarkers, ...ambulanceMarkers];
 
   const mapCenter = useMemo(() => {
-    if (hospitalMarkers.length > 0)
+    if (hospitalMarkers.length > 0) {
       return { latitude: hospitalMarkers[0].latitude, longitude: hospitalMarkers[0].longitude };
+    }
     return DEFAULT_JAIPUR_COORDINATES;
   }, [hospitalMarkers]);
 
@@ -310,12 +297,53 @@ export const AdminDashboardPage = () => {
   const cancelledSOS = d.cancelledEmergencies ?? 0;
   const activeSOS = d.activeEmergencies ?? 0;
 
-  const donutSegments = [
-    { label: 'Emergency SOS', pct: totalSOS > 0 ? Math.round((activeSOS / totalSOS) * 100) : 62, color: DONUT_COLORS[0] },
-    { label: 'Resolved', pct: totalSOS > 0 ? Math.round((completedSOS / totalSOS) * 100) : 18, color: DONUT_COLORS[1] },
-    { label: 'Cancelled', pct: totalSOS > 0 ? Math.round((cancelledSOS / totalSOS) * 100) : 12, color: DONUT_COLORS[2] },
-    { label: 'Other', pct: 8, color: DONUT_COLORS[3] },
-  ].filter((s) => s.pct > 0);
+  const donutSegments =
+    totalSOS > 0
+      ? [
+          { label: 'Open requests', pct: Math.round((activeSOS / totalSOS) * 100), color: DONUT_COLORS[0] },
+          { label: 'Resolved', pct: Math.round((completedSOS / totalSOS) * 100), color: DONUT_COLORS[1] },
+          { label: 'Cancelled', pct: Math.round((cancelledSOS / totalSOS) * 100), color: DONUT_COLORS[2] },
+        ].filter((s) => s.pct > 0)
+      : [];
+
+  const last7DaysData = useMemo(() => {
+    const counts = new Map((reportsEmergenciesQ.data?.trend ?? []).map((t) => [t._id, t.value]));
+    const days: { day: string; total: number }[] = [];
+    for (let i = 6; i >= 0; i--) {
+      const dt = new Date();
+      dt.setUTCDate(dt.getUTCDate() - i);
+      const isoDate = dt.toISOString().slice(0, 10);
+      const label = dt.toLocaleDateString('en-US', { weekday: 'short', timeZone: 'UTC' });
+      days.push({ day: label, total: counts.get(isoDate) ?? 0 });
+    }
+    return days;
+  }, [reportsEmergenciesQ.data]);
+
+  const openEmergencies = useMemo(
+    () =>
+      (emergenciesQ.data?.items ?? [])
+        .filter((e) => ['RECEIVED', 'REVIEWING', 'PREPARING', 'AMBULANCE_COORDINATION'].includes(e.status))
+        .slice(0, 5),
+    [emergenciesQ.data],
+  );
+
+  const hospitalActivity = useMemo(
+    () => (reportsEmergenciesQ.data?.hospitals ?? []).slice(0, 5),
+    [reportsEmergenciesQ.data],
+  );
+
+  const providerList = useMemo(() => (providersQ.data?.items ?? []).slice(0, 5), [providersQ.data]);
+  const recentAuditLogs = useMemo(() => (auditLogsQ.data?.items ?? []).slice(0, 7), [auditLogsQ]);
+
+  const refreshAll = () => {
+    void overviewQ.refetch();
+    void hospitalsQ.refetch();
+    void ambulancesQ.refetch();
+    void emergenciesQ.refetch();
+    void reportsEmergenciesQ.refetch();
+    void providersQ.refetch();
+    void auditLogsQ.refetch();
+  };
 
   const dateStr = now.toLocaleDateString('en-IN', {
     weekday: 'short',
@@ -323,250 +351,299 @@ export const AdminDashboardPage = () => {
     month: 'short',
     year: 'numeric',
   });
-  const timeStr = now.toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit' });
+  const timeParts = now
+    .toLocaleTimeString('en-IN', {
+      hour: '2-digit',
+      minute: '2-digit',
+      second: '2-digit',
+      hour12: true,
+    })
+    .split(' ');
+  const mainTimeStr = timeParts[0] ?? '00:00:00';
+  const periodStr = (timeParts[1] ?? '').toLowerCase();
+  const firstName = user?.name?.split(' ')[0] ?? 'Admin';
 
   return (
-    <div className="min-h-screen bg-slate-50 font-sans">
-      {/* ── Hero Banner ── */}
-      <div className="relative overflow-hidden bg-gradient-to-br from-slate-900 via-blue-950 to-slate-900 px-6 py-7 lg:px-10">
-        {/* decorative circles */}
-        <div className="pointer-events-none absolute -right-20 -top-20 h-72 w-72 rounded-full bg-blue-600/10" />
-        <div className="pointer-events-none absolute -right-4 -bottom-12 h-48 w-48 rounded-full bg-teal-500/10" />
+    <div className="min-h-screen font-sans text-zinc-100">
+      <div className="mx-auto max-w-[1600px] space-y-6 px-4 pt-2 pb-8 sm:px-6 lg:px-8">
+        {/* Hero Glass Card Banner */}
+        <section className="relative overflow-hidden rounded-2xl border border-white/10 bg-[#0d0e13]/90 p-6 shadow-2xl backdrop-blur-xl sm:p-7">
+          {/* Crimson & amber atmospheric glows */}
+          <div className="pointer-events-none absolute -left-16 top-1/2 h-64 w-64 -translate-y-1/2 rounded-full bg-rose-600/18 blur-[80px]" />
+          <div className="pointer-events-none absolute -bottom-20 right-16 h-52 w-52 rounded-full bg-amber-500/10 blur-[80px]" />
 
-        <div className="relative flex flex-col sm:flex-row items-start sm:items-center justify-between gap-6">
-          {/* Greeting */}
-          <div>
-            <div className="flex items-center gap-2 mb-1">
-              <span className="inline-flex items-center gap-1.5 rounded-full bg-red-500/20 border border-red-400/30 px-2.5 py-1 text-[11px] font-bold text-red-300 animate-pulse">
-                <span className="h-1.5 w-1.5 rounded-full bg-red-400" />
-                LIVE
+          {/* Dotted command world-map background silhouette */}
+          <svg
+            aria-hidden="true"
+            viewBox="0 0 360 160"
+            className="pointer-events-none absolute right-12 top-2 bottom-2 hidden h-[calc(100%-16px)] w-80 opacity-[0.14] lg:block"
+          >
+            <pattern id="heroMapDots" width="8" height="8" patternUnits="userSpaceOnUse">
+              <circle cx="2" cy="2" r="1.1" fill="#e4e4e7" />
+            </pattern>
+            <path
+              d="M38 35 Q70 20 110 38 T170 42 Q215 24 255 42 T325 56 Q340 85 310 115 T245 128 Q205 140 165 118 T95 125 Q55 120 35 88 Z"
+              fill="url(#heroMapDots)"
+            />
+          </svg>
+
+          <div className="relative flex flex-col items-start justify-between gap-6 lg:flex-row lg:items-center">
+            <div className="flex min-w-0 items-start gap-5">
+              {/* Concentric Crimson Medical Shield Emblem */}
+              <div className="hidden h-20 w-20 shrink-0 items-center justify-center rounded-full border border-rose-500/20 bg-rose-500/[0.08] shadow-[0_0_48px_rgba(244,63,94,0.28)] sm:flex">
+                <div className="flex h-14 w-14 items-center justify-center rounded-full border border-rose-500/35 bg-gradient-to-br from-rose-500/25 to-rose-950/50">
+                  <svg viewBox="0 0 32 32" className="h-8 w-8 drop-shadow-[0_0_12px_rgba(244,63,94,0.65)]" aria-hidden="true">
+                    <defs>
+                      <linearGradient id="resqHeroShield" x1="0" y1="0" x2="0" y2="1">
+                        <stop offset="0%" stopColor="#fb7185" />
+                        <stop offset="100%" stopColor="#be123c" />
+                      </linearGradient>
+                    </defs>
+                    <path
+                      d="M16 3 L27 7.2 V15.4 C27 22 22.4 27 16 29.2 C9.6 27 5 22 5 15.4 V7.2 Z"
+                      fill="url(#resqHeroShield)"
+                    />
+                    <path
+                      d="M14.2 10.5 H17.8 V14.2 H21.5 V17.8 H17.8 V21.5 H14.2 V17.8 H10.5 V14.2 H14.2 Z"
+                      fill="#ffffff"
+                    />
+                  </svg>
+                </div>
+              </div>
+
+              <div className="min-w-0">
+                <div className="mb-2 flex flex-wrap items-center gap-2.5">
+                  <span className="inline-flex items-center gap-1.5 rounded-full border border-rose-500/35 bg-rose-500/15 px-2.5 py-0.5 text-[10px] font-bold uppercase tracking-wider text-rose-200">
+                    <span className="h-1.5 w-1.5 rounded-full bg-rose-400" />
+                    LIVE
+                  </span>
+                  <span className="text-[11px] font-semibold uppercase tracking-[0.16em] text-zinc-400">
+                    ResQ Command Centre
+                  </span>
+                </div>
+                <h2 className="text-2xl font-bold tracking-tight text-white sm:text-[32px] sm:leading-tight">
+                  Welcome back, <span className="text-rose-400">{firstName}</span>
+                </h2>
+                
+                <div className="mt-4 flex flex-wrap gap-2.5">
+                  <span className="inline-flex items-center gap-2 rounded-full border border-white/10 bg-white/[0.04] px-3.5 py-1.5 text-[11px] font-medium text-zinc-200">
+                    <Phone className="h-3 w-3 text-zinc-400" />
+                    Ambulance: 108
+                  </span>
+                  <span className="inline-flex items-center gap-2 rounded-full border border-rose-500/35 bg-gradient-to-r from-rose-500/20 to-rose-950/30 px-3.5 py-1.5 text-[11px] font-semibold text-rose-100">
+                    <AlertTriangle className="h-3 w-3 text-rose-400" />
+                    Emergency: 112
+                  </span>
+                  <span className="inline-flex items-center gap-2 rounded-full border border-amber-500/30 bg-gradient-to-r from-amber-500/15 to-amber-950/30 px-3.5 py-1.5 text-[11px] font-semibold text-amber-100">
+                    <Phone className="h-3 w-3 text-amber-400" />
+                    Maternity: 102
+                  </span>
+                </div>
+              </div>
+            </div>
+
+            <div className="w-full shrink-0 rounded-2xl border border-white/10 bg-black/45 px-7 py-5 text-center shadow-inner backdrop-blur-xl sm:w-auto sm:min-w-[205px]">
+              <p className="font-sans text-[26px] font-bold tracking-tight text-white tabular-nums">
+                {mainTimeStr}{' '}
+                {periodStr && <span className="text-sm font-medium text-zinc-300">{periodStr}</span>}
+              </p>
+              <p className="mt-1 text-xs text-zinc-400">{dateStr}</p>
+              <div className="mt-2.5 inline-flex items-center gap-1.5 text-[11px] font-semibold text-zinc-200">
+                <span className="h-2 w-2 rounded-full bg-emerald-400 shadow-[0_0_8px_#10b981]" />
+                Live
+              </div>
+            </div>
+          </div>
+        </section>
+
+        {(overviewQ.isError || emergenciesQ.isError) && (
+          <AdminErrorBanner
+            message="Some command centre metrics could not be loaded."
+            onRetry={refreshAll}
+          />
+        )}
+
+        {/* Section Header + Network Overview */}
+        <div className="space-y-4">
+          <div className="flex items-center justify-between gap-3">
+            <div className="flex items-center gap-2.5">
+              <span className="flex items-end gap-0.5" aria-hidden="true">
+                <span className="h-2.5 w-1 rounded-full bg-rose-500" />
+                <span className="h-4 w-1 rounded-full bg-rose-500" />
+                <span className="h-3 w-1 rounded-full bg-rose-400" />
               </span>
-              <span className="text-[11px] text-slate-400 font-medium">ResQ Command Centre</span>
+              <h3 className="text-xs font-bold uppercase tracking-[0.16em] text-zinc-200">
+                Network Overview
+              </h3>
             </div>
-            <h1 className="text-2xl sm:text-3xl font-black text-white">
-              Welcome back, {user?.name?.split(' ')[0] ?? 'Admin'}! 👋
-            </h1>
-            <p className="text-slate-400 text-sm mt-1">
-              Here's your live platform snapshot. {activeSOS > 0 && (
-                <span className="text-red-400 font-semibold">{activeSOS} active SOS in progress.</span>
-              )}
-            </p>
-
-            {/* Indian emergency numbers */}
-            <div className="flex flex-wrap gap-2 mt-3">
-              {[
-                { label: '108 Ambulance', icon: '🚑' },
-                { label: '112 Emergency', icon: '🚨' },
-                { label: '102 Maternity', icon: '🏥' },
-              ].map((e) => (
-                <span
-                  key={e.label}
-                  className="inline-flex items-center gap-1 rounded-full bg-white/10 border border-white/20 px-2.5 py-1 text-[11px] font-semibold text-white"
-                >
-                  {e.icon} {e.label}
-                </span>
-              ))}
-            </div>
-          </div>
-
-          {/* Date / time card */}
-          <div className="shrink-0 rounded-2xl bg-white/10 backdrop-blur border border-white/20 px-6 py-4 text-center">
-            <p className="text-white font-black text-2xl">{timeStr}</p>
-            <p className="text-slate-300 text-xs mt-1">{dateStr}</p>
-            <div className="mt-3 flex items-center justify-center gap-1.5">
-              <Bell className="h-3.5 w-3.5 text-amber-400" />
-              <span className="text-amber-300 text-[11px] font-semibold">{activeSOS} Active Alerts</span>
-            </div>
-          </div>
-        </div>
-      </div>
-
-      <div className="p-4 sm:p-6 lg:p-8 space-y-6">
-        {/* ── Row 1: Entity stats ── */}
-        <div>
-          <div className="flex items-center justify-between mb-3">
-            <h2 className="text-xs font-bold uppercase tracking-wider text-slate-500">Platform Overview</h2>
-            <Button
+            <AdminButton
               size="sm"
               variant="secondary"
-              icon={<RefreshCw className="h-3.5 w-3.5" />}
-              onClick={() => void overviewQ.refetch()}
+              icon={<RefreshCw className={`h-3.5 w-3.5 ${overviewQ.isFetching ? 'animate-spin' : ''}`} />}
+              onClick={refreshAll}
               disabled={overviewQ.isFetching}
             >
               {overviewQ.isFetching ? 'Refreshing…' : 'Refresh'}
-            </Button>
+            </AdminButton>
           </div>
-          <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
+
+          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 sm:gap-6 lg:grid-cols-4">
             <StatCard
-              label="Total Citizens"
+              label="Users"
               value={d.totalUsers ?? 0}
-              detail={`${d.activeUsers ?? 0} active`}
-              icon={<Users className="h-5 w-5 text-blue-600" />}
-              iconBg="bg-blue-50"
-              trend={8.2}
-              sparkData={[210, 230, 255, 240, 270, 300, d.totalUsers ?? 310]}
-              sparkColor="#3b82f6"
+              detail={`↑ ${d.activeUsers ?? 0} active`}
+              icon={<Users className="h-5 w-5 text-sky-400" />}
+              iconBg="bg-sky-500/10"
+              sparkTone="sky"
             />
             <StatCard
               label="Hospitals"
               value={d.totalHospitals ?? 0}
-              detail={`${d.verifiedHospitals ?? 0} verified`}
-              icon={<Building2 className="h-5 w-5 text-emerald-600" />}
-              iconBg="bg-emerald-50"
-              trend={3.1}
-              sparkData={[85, 88, 90, 92, 95, 98, d.totalHospitals ?? 100]}
-              sparkColor="#10b981"
+              detail={`↑ ${d.verifiedHospitals ?? 0} verified`}
+              icon={<Building2 className="h-5 w-5 text-emerald-400" />}
+              iconBg="bg-emerald-500/10"
+              sparkTone="emerald"
             />
             <StatCard
-              label="Ambulance Providers"
+              label="Ambulance companies"
               value={d.totalAmbulanceProviders ?? 0}
-              detail={`${d.verifiedProviders ?? 0} verified`}
-              icon={<UserRoundCog className="h-5 w-5 text-violet-600" />}
-              iconBg="bg-violet-50"
-              trend={5.4}
-              sparkData={[14, 15, 16, 17, 18, 19, d.totalAmbulanceProviders ?? 20]}
-              sparkColor="#8b5cf6"
+              detail={`↑ ${d.verifiedProviders ?? 0} verified`}
+              icon={<UserRoundCog className="h-5 w-5 text-amber-400" />}
+              iconBg="bg-amber-500/10"
+              sparkTone="amber"
             />
             <StatCard
-              label="Ambulance Drivers"
+              label="Drivers"
               value={d.totalAmbulanceDrivers ?? 0}
-              detail={`${d.onlineDrivers ?? 0} on duty`}
-              icon={<Ambulance className="h-5 w-5 text-amber-600" />}
-              iconBg="bg-amber-50"
-              trend={-1.2}
-              sparkData={[120, 125, 122, 118, 115, 113, d.totalAmbulanceDrivers ?? 118]}
-              sparkColor="#f59e0b"
+              detail={`↑ ${d.onlineDrivers ?? 0} on duty`}
+              icon={<Ambulance className="h-5 w-5 text-rose-400" />}
+              iconBg="bg-rose-500/10"
+              sparkTone="rose"
+            />
+          </div>
+
+          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 sm:gap-6 lg:grid-cols-4">
+            <StatCard
+              label="Emergency requests"
+              value={d.totalEmergencies ?? 0}
+              detail={`${activeSOS} open · ${completedSOS} resolved`}
+              icon={<AlertTriangle className="h-5 w-5 text-rose-400" />}
+              iconBg="bg-rose-500/10"
+              sparkTone="rose"
+              detailClass="text-rose-300"
+            />
+            <StatCard
+              label="Completed"
+              value={d.resolvedEmergencies ?? 0}
+              detail="Closed incidents"
+              icon={<CheckCircle2 className="h-5 w-5 text-emerald-400" />}
+              iconBg="bg-emerald-500/10"
+              sparkTone="emerald"
+            />
+            <StatCard
+              label="Cancelled"
+              value={d.cancelledEmergencies ?? 0}
+              detail="Cancelled dispatches"
+              icon={<XCircle className="h-5 w-5 text-zinc-400" />}
+              iconBg="bg-white/[0.05]"
+              sparkTone="zinc"
+              detailClass="text-zinc-400"
+            />
+            <StatCard
+              label="Open now"
+              value={d.activeEmergencies ?? 0}
+              detail={activeSOS > 0 ? '⚡ Requires attention' : 'All clear'}
+              icon={<Clock className="h-5 w-5 text-amber-400" />}
+              iconBg="bg-amber-500/10"
+              sparkTone="amber"
+              detailClass={activeSOS > 0 ? 'text-amber-300' : 'text-zinc-400'}
+              cardGlow={
+                activeSOS > 0
+                  ? 'border-amber-500/25 bg-gradient-to-br from-[#0d0e12]/90 via-[#0d0e12]/90 to-amber-500/[0.12]'
+                  : ''
+              }
             />
           </div>
         </div>
 
-        {/* ── Row 2: SOS stats ── */}
-        <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
-          <StatCard
-            label="Total SOS Requests"
-            value={d.totalEmergencies ?? 0}
-            detail="All time"
-            icon={<AlertTriangle className="h-5 w-5 text-red-600" />}
-            iconBg="bg-red-50"
-            trend={12.4}
-            sparkData={[60, 70, 75, 80, 85, 78, d.totalEmergencies ?? 90]}
-            sparkColor="#ef4444"
-          />
-          <StatCard
-            label="Completed"
-            value={d.resolvedEmergencies ?? 0}
-            detail="Successfully resolved"
-            icon={<CheckCircle2 className="h-5 w-5 text-emerald-600" />}
-            iconBg="bg-emerald-50"
-            trend={9.8}
-            sparkData={[50, 58, 62, 67, 71, 65, d.resolvedEmergencies ?? 75]}
-            sparkColor="#10b981"
-          />
-          <StatCard
-            label="Cancelled"
-            value={d.cancelledEmergencies ?? 0}
-            detail="User / system cancelled"
-            icon={<XCircle className="h-5 w-5 text-rose-500" />}
-            iconBg="bg-rose-50"
-            trend={-4.2}
-            sparkData={[12, 10, 9, 8, 7, 9, d.cancelledEmergencies ?? 7]}
-            sparkColor="#f43f5e"
-          />
-          <StatCard
-            label="Active Now"
-            value={d.activeEmergencies ?? 0}
-            detail="Dispatches in progress"
-            icon={<Clock className="h-5 w-5 text-orange-600" />}
-            iconBg="bg-orange-50"
-            sparkData={[2, 3, 4, 3, 5, 4, d.activeEmergencies ?? 3]}
-            sparkColor="#f97316"
-          />
-        </div>
-
-        {/* ── Main 3-col grid ── */}
-        <div className="grid gap-6 xl:grid-cols-[1fr_340px]">
-          {/* LEFT: Map + Charts */}
+        {/* Main 2-col workspace: Map/Charts vs Feeds */}
+        <div className="grid gap-6 xl:grid-cols-[1fr_360px]">
           <div className="space-y-6">
             {/* Live Map */}
-            <div className="rounded-2xl border border-slate-200 bg-white shadow-xs overflow-hidden">
-              <div className="flex items-center justify-between px-5 py-4 border-b border-slate-100">
+            <div className="overflow-hidden rounded-2xl border border-white/10 bg-white/[0.025] backdrop-blur-xl shadow-2xl">
+              <div className="flex flex-wrap items-center justify-between gap-3 border-b border-white/[0.08] px-6 py-4">
                 <div>
-                  <h3 className="text-sm font-bold text-slate-900">Live Operations Map</h3>
-                  <p className="text-xs text-slate-500 mt-0.5">
+                  <h3 className="text-sm font-semibold text-white">Live map</h3>
+                  <p className="mt-0.5 font-mono text-xs text-zinc-400">
                     {ambulanceMarkers.length} ambulances · {hospitalMarkers.length} hospitals
                   </p>
                 </div>
-                <div className="flex items-center gap-2 flex-wrap">
+                <div className="flex flex-wrap items-center gap-3">
                   {[
-                    { dot: 'bg-blue-500', label: `Ambulances (${ambulanceMarkers.length})` },
-                    { dot: 'bg-red-500', label: `SOS (${activeSOS})` },
-                    { dot: 'bg-emerald-500', label: `Hospitals (${hospitalMarkers.length})` },
+                    { dot: 'bg-sky-400', label: `Ambulances (${ambulanceMarkers.length})` },
+                    { dot: 'bg-rose-500', label: `Open requests (${activeSOS})` },
+                    { dot: 'bg-emerald-400', label: `Hospitals (${hospitalMarkers.length})` },
                   ].map((leg) => (
-                    <span key={leg.label} className="flex items-center gap-1 text-[11px] text-slate-500 font-medium">
+                    <span key={leg.label} className="flex items-center gap-1.5 font-mono text-[11px] text-zinc-300">
                       <span className={`h-2 w-2 rounded-full ${leg.dot}`} />
                       {leg.label}
                     </span>
                   ))}
                 </div>
               </div>
-              <div className="h-[360px] w-full">
+              <div className="h-[360px] w-full bg-zinc-950">
                 {allMarkers.length > 0 ? (
                   <MapView
+                    deferInteractive
                     center={mapCenter}
                     zoom={12}
                     markers={allMarkers}
+                    styles={darkMapStyle}
                     interactive
                     className="h-full w-full"
                   />
                 ) : (
-                  <div className="flex h-full items-center justify-center text-xs text-slate-400">
-                    <MapPin className="h-5 w-5 mr-2" /> No location data available yet
+                  <div className="flex h-full items-center justify-center text-xs text-zinc-400">
+                    <MapPin className="mr-2 h-5 w-5 text-rose-400" />
+                    No locations shared yet
                   </div>
                 )}
               </div>
             </div>
 
-            {/* Charts row */}
+            {/* Charts Row */}
             <div className="grid gap-6 sm:grid-cols-2">
-              {/* Bar chart */}
-              <div className="rounded-2xl border border-slate-200 bg-white shadow-xs p-5">
-                <div className="flex items-center justify-between mb-4">
+              <div className="rounded-2xl border border-white/10 bg-white/[0.025] p-6 backdrop-blur-xl">
+                <div className="mb-4 flex items-center justify-between">
                   <div>
-                    <h3 className="text-sm font-bold text-slate-900">Requests Overview</h3>
-                    <p className="text-xs text-slate-500">Last 7 days</p>
+                    <h3 className="text-sm font-semibold text-white">Requests</h3>
+                    <p className="font-mono text-xs text-zinc-400">Last 7 days (UTC)</p>
                   </div>
-                  <div className="flex gap-3 text-[10px] text-slate-500">
-                    <span className="flex items-center gap-1"><span className="h-2 w-2 rounded bg-blue-500" />Total</span>
-                    <span className="flex items-center gap-1"><span className="h-2 w-2 rounded bg-emerald-400" />Resolved</span>
-                    <span className="flex items-center gap-1"><span className="h-2 w-2 rounded bg-rose-400" />Cancelled</span>
-                  </div>
+                  <span className="flex items-center gap-1.5 font-mono text-[10px] text-zinc-400">
+                    <span className="h-2 w-2 rounded bg-rose-500" />
+                    Total
+                  </span>
                 </div>
-                <BarChart7Days data={MOCK_7_DAYS} />
-                <p className="text-center text-[9px] text-slate-300 mt-2">* Based on platform trends</p>
+                <BarChart7Days data={last7DaysData} />
               </div>
 
-              {/* Donut chart */}
-              <div className="rounded-2xl border border-slate-200 bg-white shadow-xs p-5">
-                <h3 className="text-sm font-bold text-slate-900 mb-1">Requests by Type</h3>
-                <p className="text-xs text-slate-500 mb-4">Overall distribution</p>
-                <div className="flex items-center gap-4">
-                  <DonutChart
-                    segments={donutSegments}
-                    total={totalSOS || 886}
-                  />
-                  <div className="space-y-2 flex-1">
+              <div className="rounded-2xl border border-white/10 bg-white/[0.025] p-6 backdrop-blur-xl">
+                <h3 className="text-sm font-semibold text-white">Requests by status</h3>
+                <p className="mb-4 font-mono text-xs text-zinc-400">All requests</p>
+                <div className="flex items-center gap-5">
+                  <DonutChart segments={donutSegments} total={totalSOS} />
+                  <div className="flex-1 space-y-2.5">
                     {[
-                      { label: 'Active SOS', val: activeSOS || 62, color: 'bg-blue-500' },
-                      { label: 'Resolved', val: completedSOS || 18, color: 'bg-emerald-500' },
-                      { label: 'Cancelled', val: cancelledSOS || 12, color: 'bg-amber-500' },
-                      { label: 'Other', val: 8, color: 'bg-violet-500' },
+                      { label: 'Open requests', val: activeSOS, color: 'bg-sky-400' },
+                      { label: 'Resolved', val: completedSOS, color: 'bg-emerald-400' },
+                      { label: 'Cancelled', val: cancelledSOS, color: 'bg-amber-400' },
                     ].map((item) => (
                       <div key={item.label} className="flex items-center justify-between text-xs">
-                        <span className="flex items-center gap-1.5 text-slate-600">
+                        <span className="flex items-center gap-2 text-zinc-300">
                           <span className={`h-2 w-2 rounded-full ${item.color}`} />
                           {item.label}
                         </span>
-                        <span className="font-semibold text-slate-800">{item.val}</span>
+                        <span className="font-mono font-semibold text-white tabular-nums">{item.val}</span>
                       </div>
                     ))}
                   </div>
@@ -575,243 +652,243 @@ export const AdminDashboardPage = () => {
             </div>
 
             {/* Fleet readiness */}
-            <div className="rounded-2xl border border-slate-200 bg-white shadow-xs p-5">
-              <h3 className="text-sm font-bold text-slate-900 mb-4">Fleet & Driver Readiness</h3>
-              <div className="grid grid-cols-2 sm:grid-cols-4 gap-4">
+            <div className="rounded-2xl border border-white/10 bg-white/[0.025] p-6 backdrop-blur-xl">
+              <h3 className="mb-4 text-sm font-semibold text-white">Ambulance and driver status</h3>
+              <div className="grid grid-cols-2 gap-4 sm:grid-cols-4">
                 {[
-                  { label: 'Available', val: d.availableAmbulances ?? 0, color: 'text-emerald-700', bg: 'bg-emerald-50 border-emerald-200' },
-                  { label: 'On Trip', val: d.busyAmbulances ?? 0, color: 'text-amber-700', bg: 'bg-amber-50 border-amber-200' },
-                  { label: 'Offline', val: d.offlineAmbulances ?? 0, color: 'text-slate-600', bg: 'bg-slate-50 border-slate-200' },
-                  { label: 'Maintenance', val: d.maintenanceAmbulances ?? 0, color: 'text-rose-700', bg: 'bg-rose-50 border-rose-200' },
+                  { label: 'Available', val: d.availableAmbulances ?? 0, color: 'text-emerald-300', bg: 'border-emerald-500/25 bg-emerald-500/[0.07]' },
+                  { label: 'On a trip', val: d.busyAmbulances ?? 0, color: 'text-amber-300', bg: 'border-amber-500/25 bg-amber-500/[0.07]' },
+                  { label: 'Offline', val: d.offlineAmbulances ?? 0, color: 'text-zinc-300', bg: 'border-white/10 bg-white/[0.03]' },
+                  { label: 'Maintenance', val: d.maintenanceAmbulances ?? 0, color: 'text-rose-300', bg: 'border-rose-500/25 bg-rose-500/[0.07]' },
                 ].map((s) => (
-                  <div key={s.label} className={`rounded-xl border p-3 text-center ${s.bg}`}>
-                    <p className={`text-xl font-black ${s.color}`}>{s.val}</p>
-                    <p className="text-[11px] text-slate-500 mt-0.5 font-medium">{s.label}</p>
+                  <div key={s.label} className={`rounded-xl border p-4 text-center ${s.bg}`}>
+                    <p className={`font-mono text-2xl font-bold tabular-nums ${s.color}`}>{s.val}</p>
+                    <p className="mt-1 text-[11px] font-medium text-zinc-400">{s.label}</p>
                   </div>
                 ))}
               </div>
             </div>
           </div>
 
-          {/* RIGHT: SOS feed + activities */}
+          {/* Right Feed Column */}
           <div className="space-y-6">
             {/* Active SOS */}
-            <div className="rounded-2xl border border-slate-200 bg-white shadow-xs overflow-hidden">
-              <div className="flex items-center justify-between px-5 py-4 border-b border-slate-100 bg-red-50/60">
+            <div className="overflow-hidden rounded-2xl border border-white/10 bg-white/[0.025] backdrop-blur-xl">
+              <div className="flex items-center justify-between border-b border-white/[0.08] bg-rose-500/[0.07] px-5 py-4">
                 <div className="flex items-center gap-2">
-                  <Flame className="h-4 w-4 text-red-500" />
-                  <h3 className="text-sm font-bold text-red-900">Active SOS Requests</h3>
+                  <Flame className="h-4 w-4 text-rose-400" />
+                  <h3 className="text-sm font-semibold text-white">Open emergency requests</h3>
                 </div>
-                <span className="inline-flex items-center gap-1 rounded-full bg-red-500 px-2 py-0.5 text-[10px] font-bold text-white animate-pulse">
-                  {activeSOS || MOCK_SOS.length} LIVE
+                <span className="inline-flex items-center gap-1 rounded-full border border-rose-500/40 bg-rose-500/20 px-2.5 py-0.5 font-mono text-[10px] font-bold text-rose-200">
+                  {activeSOS} LIVE
                 </span>
               </div>
-              <div className="divide-y divide-slate-100">
-                {MOCK_SOS.map((sos) => (
-                  <div key={sos.id} className="px-4 py-3 hover:bg-slate-50 transition-colors">
-                    <div className="flex items-start justify-between gap-2">
-                      <div className="flex-1 min-w-0">
-                        <p className="text-xs font-bold text-slate-900 truncate">{sos.type}</p>
-                        <p className="text-[11px] text-slate-500 flex items-center gap-1 mt-0.5">
-                          <MapPin className="h-2.5 w-2.5 shrink-0" />
-                          {sos.location}
-                        </p>
-                      </div>
-                      <div className="flex flex-col items-end gap-1 shrink-0">
-                        <span
-                          className={`rounded-full px-2 py-0.5 text-[9px] font-bold ${
-                            sos.priority === 'HIGH'
-                              ? 'bg-red-100 text-red-700'
-                              : 'bg-amber-100 text-amber-700'
-                          }`}
-                        >
-                          {sos.priority}
-                        </span>
-                        <span className="text-[10px] text-slate-400">{sos.time}</span>
+              <div className="divide-y divide-white/[0.07]">
+                {openEmergencies.length === 0 ? (
+                  <p className="px-5 py-8 text-center text-xs text-zinc-400">
+                    No open emergency requests right now.
+                  </p>
+                ) : (
+                  openEmergencies.map((sos) => (
+                    <div key={sos.id} className="px-5 py-3.5 transition-colors hover:bg-white/[0.03]">
+                      <div className="flex items-start justify-between gap-2">
+                        <div className="min-w-0 flex-1">
+                          <p className="truncate text-xs font-semibold text-white">{sos.situationType}</p>
+                          <p className="mt-1 flex items-center gap-1 text-[11px] text-zinc-400">
+                            <MapPin className="h-3 w-3 shrink-0 text-rose-400" />
+                            <span className="truncate">{sos.pickup.label ?? 'Location unavailable'}</span>
+                          </p>
+                        </div>
+                        <div className="flex shrink-0 flex-col items-end gap-1">
+                          <AdminBadge label={plainLabel(sos.status)} />
+                          <span className="font-mono text-[10px] text-zinc-400">
+                            {new Date(sos.reportedAt).toLocaleTimeString('en-IN', {
+                              hour: '2-digit',
+                              minute: '2-digit',
+                            })}
+                          </span>
+                        </div>
                       </div>
                     </div>
-                  </div>
-                ))}
+                  ))
+                )}
               </div>
-              <div className="px-4 py-3 border-t border-slate-100 bg-slate-50/50">
-                <p className="text-[11px] text-slate-500 flex items-center gap-1">
-                  <Phone className="h-3 w-3" />
-                  India Emergency: <span className="font-bold text-red-600 ml-1">112</span> ·
-                  <span className="font-bold text-blue-600 ml-1">108</span>
+              <div className="border-t border-white/[0.08] bg-white/[0.02] px-5 py-3">
+                <p className="flex items-center gap-1.5 font-mono text-[11px] text-zinc-400">
+                  <Zap className="h-3 w-3 text-rose-400" />
+                  Emergency: <span className="font-bold text-rose-300">112</span> · Ambulance:{' '}
+                  <span className="font-bold text-sky-300">108</span>
                 </p>
               </div>
             </div>
 
-            {/* Pending review */}
-            <div className="rounded-2xl border border-amber-200 bg-amber-50/60 shadow-xs p-5">
-              <h3 className="text-sm font-bold text-amber-900 mb-3">⏳ Pending Review</h3>
-              <div className="space-y-2">
+            {/* Waiting for review */}
+            <div className="rounded-2xl border border-amber-500/20 bg-amber-500/[0.06] p-5 backdrop-blur-xl">
+              <h3 className="mb-3 flex items-center gap-2 text-sm font-semibold text-amber-200">
+                <Clock className="h-4 w-4 text-amber-400" />
+                Waiting for review
+              </h3>
+              <div className="space-y-2.5">
                 {[
-                  { label: 'Hospitals', val: d.pendingHospitals ?? 0, icon: '🏥' },
-                  { label: 'Providers', val: d.pendingProviders ?? 0, icon: '🚑' },
-                  { label: 'Drivers', val: d.pendingDrivers ?? 0, icon: '👨‍✈️' },
+                  { label: 'Hospitals', val: d.pendingHospitals ?? 0 },
+                  { label: 'Providers', val: d.pendingProviders ?? 0 },
+                  { label: 'Drivers', val: d.pendingDrivers ?? 0 },
                 ].map((item) => (
                   <div key={item.label} className="flex items-center justify-between text-xs">
-                    <span className="text-amber-800">
-                      {item.icon} {item.label}
-                    </span>
-                    <span className={`font-bold ${item.val > 0 ? 'text-amber-700' : 'text-slate-400'}`}>
-                      {item.val > 0 ? `${item.val} pending` : '—'}
+                    <span className="text-amber-100/80">{item.label}</span>
+                    <span className={`font-mono font-bold ${item.val > 0 ? 'text-amber-300' : 'text-zinc-400'}`}>
+                      {item.val > 0 ? `${item.val} waiting` : '0'}
                     </span>
                   </div>
                 ))}
               </div>
             </div>
 
-            {/* Recent Activities */}
-            <div className="rounded-2xl border border-slate-200 bg-white shadow-xs overflow-hidden">
-              <div className="flex items-center gap-2 px-5 py-4 border-b border-slate-100">
-                <Activity className="h-4 w-4 text-slate-400" />
-                <h3 className="text-sm font-bold text-slate-900">Recent Activities</h3>
+            {/* Recent changes */}
+            <div className="overflow-hidden rounded-2xl border border-white/10 bg-white/[0.025] backdrop-blur-xl">
+              <div className="flex items-center gap-2 border-b border-white/[0.08] px-5 py-4">
+                <Activity className="h-4 w-4 text-rose-400" />
+                <h3 className="text-sm font-semibold text-white">Recent changes</h3>
               </div>
-              <div className="divide-y divide-slate-100">
-                {MOCK_ACTIVITIES.map((act) => (
-                  <div key={act.id} className="px-4 py-3 hover:bg-slate-50 transition-colors">
-                    <div className="flex items-start gap-2">
-                      <span className={`shrink-0 rounded-lg px-1.5 py-0.5 text-sm ${act.color}`}>
-                        {act.icon}
-                      </span>
-                      <div className="flex-1 min-w-0">
-                        <p className="text-xs text-slate-700 font-medium leading-snug">{act.msg}</p>
-                        <p className="text-[10px] text-slate-400 mt-0.5">{act.time}</p>
+              <div className="divide-y divide-white/[0.07]">
+                {recentAuditLogs.length === 0 ? (
+                  <p className="px-5 py-8 text-center text-xs text-zinc-400">
+                    No recent changes recorded.
+                  </p>
+                ) : (
+                  recentAuditLogs.map((act) => (
+                    <div key={act.id} className="px-5 py-3 transition-colors hover:bg-white/[0.03]">
+                      <div className="flex items-start gap-2.5">
+                        <span className="shrink-0 rounded-md border border-white/10 bg-white/[0.05] px-1.5 py-0.5 font-mono text-[10px] font-semibold text-zinc-300">
+                          {plainLabel(act.actorRole)}
+                        </span>
+                        <div className="min-w-0 flex-1">
+                          <p className="text-xs font-medium leading-snug text-zinc-200">
+                            {plainLabel(act.action)} · {plainLabel(act.entityType)}
+                          </p>
+                          <p className="mt-0.5 font-mono text-[10px] text-zinc-400">
+                            {new Date(act.createdAt).toLocaleString()}
+                          </p>
+                        </div>
                       </div>
                     </div>
-                  </div>
-                ))}
+                  ))
+                )}
               </div>
             </div>
           </div>
         </div>
 
-        {/* ── Bottom tables ── */}
+        {/* Bottom tables */}
         <div className="grid gap-6 lg:grid-cols-2">
-          {/* Top Performing Hospitals */}
-          <div className="rounded-2xl border border-slate-200 bg-white shadow-xs overflow-hidden">
-            <div className="px-5 py-4 border-b border-slate-100">
-              <h3 className="text-sm font-bold text-slate-900">Top Performing Hospitals</h3>
-              <p className="text-xs text-slate-500 mt-0.5">Ranked by completed emergency trips</p>
+          <div className="overflow-hidden rounded-2xl border border-white/10 bg-white/[0.025] backdrop-blur-xl">
+            <div className="border-b border-white/[0.08] px-6 py-4">
+              <h3 className="text-sm font-semibold text-white">Hospital activity</h3>
+              <p className="mt-0.5 text-xs text-zinc-400">By emergency requests (last 7 days)</p>
             </div>
             <div className="overflow-x-auto">
-              <table className="w-full text-xs text-left">
-                <thead className="bg-slate-50 text-slate-500 font-bold uppercase text-[10px] tracking-wider border-b border-slate-100">
-                  <tr>
-                    <th className="px-4 py-3">#</th>
-                    <th className="px-4 py-3">Hospital</th>
-                    <th className="px-4 py-3">Completed</th>
-                    <th className="px-4 py-3">Avg Response</th>
-                    <th className="px-4 py-3">Rating</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-slate-100">
-                  {MOCK_HOSPITALS.map((h) => (
-                    <tr key={h.rank} className="hover:bg-slate-50 transition-colors">
-                      <td className="px-4 py-3">
-                        <span
-                          className={`inline-flex h-5 w-5 items-center justify-center rounded-full text-[10px] font-black ${
-                            h.rank === 1
-                              ? 'bg-amber-100 text-amber-700'
-                              : h.rank === 2
-                              ? 'bg-slate-100 text-slate-600'
-                              : 'bg-orange-50 text-orange-700'
-                          }`}
-                        >
-                          {h.rank}
-                        </span>
-                      </td>
-                      <td className="px-4 py-3 font-semibold text-slate-800">{h.name}</td>
-                      <td className="px-4 py-3 text-emerald-700 font-semibold">{h.completed}</td>
-                      <td className="px-4 py-3 text-slate-600">{h.avgResponse}</td>
-                      <td className="px-4 py-3">
-                        <span className="flex items-center gap-0.5 text-amber-500 font-bold">
-                          <Star className="h-3 w-3 fill-current" />
-                          {h.rating}
-                        </span>
-                      </td>
+              {hospitalActivity.length === 0 ? (
+                <p className="px-6 py-10 text-center text-xs text-zinc-400">
+                  No hospital activity recorded yet.
+                </p>
+              ) : (
+                <table className="w-full text-left text-xs">
+                  <thead className="border-b border-white/10 bg-white/[0.02] font-mono text-[10px] font-bold uppercase tracking-wider text-zinc-400">
+                    <tr>
+                      <th className="px-5 py-3.5">#</th>
+                      <th className="px-5 py-3.5">Hospital</th>
+                      <th className="px-5 py-3.5 text-right">Requests</th>
                     </tr>
-                  ))}
-                </tbody>
-              </table>
+                  </thead>
+                  <tbody className="divide-y divide-white/[0.07]">
+                    {hospitalActivity.map((h, idx) => (
+                      <tr key={h.id ?? h.name} className="transition-colors hover:bg-white/[0.03]">
+                        <td className="px-5 py-4">
+                          <span
+                            className={`inline-flex h-5 w-5 items-center justify-center rounded-full font-mono text-[10px] font-bold ${
+                              idx === 0
+                                ? 'bg-amber-500/20 text-amber-300'
+                                : 'bg-white/[0.06] text-zinc-300'
+                            }`}
+                          >
+                            {idx + 1}
+                          </span>
+                        </td>
+                        <td className="px-5 py-4 font-semibold text-zinc-100">{h.name}</td>
+                        <td className="px-5 py-4 text-right font-mono font-semibold text-emerald-400">
+                          {h.value}
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              )}
             </div>
           </div>
 
-          {/* Ambulance Providers Performance */}
-          <div className="rounded-2xl border border-slate-200 bg-white shadow-xs overflow-hidden">
-            <div className="px-5 py-4 border-b border-slate-100">
-              <h3 className="text-sm font-bold text-slate-900">Ambulance Providers Performance</h3>
-              <p className="text-xs text-slate-500 mt-0.5">Ranked by total trips</p>
+          <div className="overflow-hidden rounded-2xl border border-white/10 bg-white/[0.025] backdrop-blur-xl">
+            <div className="border-b border-white/[0.08] px-6 py-4">
+              <h3 className="text-sm font-semibold text-white">Ambulance companies</h3>
+              <p className="mt-0.5 text-xs text-zinc-400">Registered fleet providers</p>
             </div>
             <div className="overflow-x-auto">
-              <table className="w-full text-xs text-left">
-                <thead className="bg-slate-50 text-slate-500 font-bold uppercase text-[10px] tracking-wider border-b border-slate-100">
-                  <tr>
-                    <th className="px-4 py-3">#</th>
-                    <th className="px-4 py-3">Provider</th>
-                    <th className="px-4 py-3">Trips</th>
-                    <th className="px-4 py-3">Completion %</th>
-                    <th className="px-4 py-3">Rating</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-slate-100">
-                  {MOCK_PROVIDERS.map((p) => (
-                    <tr key={p.rank} className="hover:bg-slate-50 transition-colors">
-                      <td className="px-4 py-3">
-                        <span
-                          className={`inline-flex h-5 w-5 items-center justify-center rounded-full text-[10px] font-black ${
-                            p.rank === 1
-                              ? 'bg-amber-100 text-amber-700'
-                              : p.rank === 2
-                              ? 'bg-slate-100 text-slate-600'
-                              : 'bg-orange-50 text-orange-700'
-                          }`}
-                        >
-                          {p.rank}
-                        </span>
-                      </td>
-                      <td className="px-4 py-3 font-semibold text-slate-800">{p.name}</td>
-                      <td className="px-4 py-3 text-blue-700 font-semibold">{p.trips}</td>
-                      <td className="px-4 py-3">
-                        <div className="flex items-center gap-1.5">
-                          <div className="h-1.5 w-16 rounded-full bg-slate-100 overflow-hidden">
-                            <div
-                              className="h-full rounded-full bg-emerald-500"
-                              style={{ width: `${p.completionPct}%` }}
-                            />
-                          </div>
-                          <span className="text-emerald-700 font-semibold">{p.completionPct}%</span>
-                        </div>
-                      </td>
-                      <td className="px-4 py-3">
-                        <span className="flex items-center gap-0.5 text-amber-500 font-bold">
-                          <Star className="h-3 w-3 fill-current" />
-                          {p.rating}
-                        </span>
-                      </td>
+              {providerList.length === 0 ? (
+                <p className="px-6 py-10 text-center text-xs text-zinc-400">
+                  No ambulance companies registered yet.
+                </p>
+              ) : (
+                <table className="w-full text-left text-xs">
+                  <thead className="border-b border-white/10 bg-white/[0.02] font-mono text-[10px] font-bold uppercase tracking-wider text-zinc-400">
+                    <tr>
+                      <th className="px-5 py-3.5">#</th>
+                      <th className="px-5 py-3.5">Provider</th>
+                      <th className="px-5 py-3.5">City</th>
+                      <th className="px-5 py-3.5">Ambulances</th>
+                      <th className="px-5 py-3.5">Status</th>
                     </tr>
-                  ))}
-                </tbody>
-              </table>
+                  </thead>
+                  <tbody className="divide-y divide-white/[0.07]">
+                    {providerList.map((p, idx) => (
+                      <tr key={p.id} className="transition-colors hover:bg-white/[0.03]">
+                        <td className="px-5 py-4">
+                          <span
+                            className={`inline-flex h-5 w-5 items-center justify-center rounded-full font-mono text-[10px] font-bold ${
+                              idx === 0
+                                ? 'bg-amber-500/20 text-amber-300'
+                                : 'bg-white/[0.06] text-zinc-300'
+                            }`}
+                          >
+                            {idx + 1}
+                          </span>
+                        </td>
+                        <td className="px-5 py-4 font-semibold text-zinc-100">{p.name}</td>
+                        <td className="px-5 py-4 text-zinc-400">{p.city ?? '—'}</td>
+                        <td className="px-5 py-4 font-mono font-semibold text-sky-400">{p.ambulanceCount}</td>
+                        <td className="px-5 py-4">
+                          <AdminBadge label={plainLabel(p.verificationStatus)} />
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              )}
             </div>
           </div>
         </div>
 
-        {/* ── Appointments summary ── */}
-        <div className="grid grid-cols-2 sm:grid-cols-4 gap-4">
+        {/* Appointments summary */}
+        <div className="grid grid-cols-2 gap-4 sm:grid-cols-4 sm:gap-6">
           {[
-            { label: 'Total Appointments', val: d.totalAppointments ?? 0, color: 'text-blue-700', bg: 'bg-blue-50 border-blue-200' },
-            { label: 'Pending', val: d.pendingAppointments ?? 0, color: 'text-amber-700', bg: 'bg-amber-50 border-amber-200' },
-            { label: 'Confirmed', val: d.confirmedAppointments ?? 0, color: 'text-emerald-700', bg: 'bg-emerald-50 border-emerald-200' },
-            { label: 'Completed', val: d.completedAppointments ?? 0, color: 'text-violet-700', bg: 'bg-violet-50 border-violet-200' },
+            { label: 'Appointments', val: d.totalAppointments ?? 0, color: 'text-sky-300', bg: 'border-sky-500/25 bg-sky-500/[0.06]' },
+            { label: 'Waiting', val: d.pendingAppointments ?? 0, color: 'text-amber-300', bg: 'border-amber-500/25 bg-amber-500/[0.06]' },
+            { label: 'Confirmed', val: d.confirmedAppointments ?? 0, color: 'text-emerald-300', bg: 'border-emerald-500/25 bg-emerald-500/[0.06]' },
+            { label: 'Done', val: d.completedAppointments ?? 0, color: 'text-zinc-200', bg: 'border-white/10 bg-white/[0.025]' },
           ].map((c) => (
-            <div key={c.label} className={`rounded-2xl border p-4 flex items-center gap-3 ${c.bg}`}>
-              <TrendingUp className={`h-5 w-5 ${c.color} shrink-0`} />
+            <div key={c.label} className={`flex items-center gap-3.5 rounded-2xl border p-5 backdrop-blur-xl ${c.bg}`}>
+              <TrendingUp className={`h-5 w-5 shrink-0 ${c.color}`} />
               <div>
-                <p className={`text-xl font-black ${c.color}`}>{fmt(c.val)}</p>
-                <p className="text-[11px] text-slate-500 font-medium mt-0.5">{c.label}</p>
+                <p className={`font-mono text-2xl font-bold tabular-nums ${c.color}`}>{fmt(c.val)}</p>
+                <p className="mt-0.5 text-[11px] font-medium text-zinc-400">{c.label}</p>
               </div>
             </div>
           ))}

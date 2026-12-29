@@ -50,51 +50,47 @@ export const NavigationInstruction = ({
     <div
       role="banner"
       aria-live="polite"
-      aria-label={`Navigation instruction: ${currentInstruction.instruction}`}
-      className={`bg-slate-950 text-white rounded-2xl shadow-2xl border border-slate-800 p-4 sm:p-5 backdrop-blur-md ${className}`}
+      aria-label={`Directions: ${currentInstruction.instruction}`}
+      className={`bg-[#0b0b0f]/95 text-white rounded-2xl shadow-2xl border border-white/10 p-4 sm:p-5 backdrop-blur-xl ${className}`}
     >
-      {/* Emergency Header if applicable */}
       {isEmergency && (
-        <div className="flex items-center gap-1.5 pb-2 mb-2 border-b border-slate-800 text-rose-400 text-xs font-semibold">
+        <div className="flex items-center gap-1.5 pb-2 mb-2 border-b border-white/10 text-rose-400 text-xs font-semibold">
           <ShieldAlert className="w-3.5 h-3.5" />
-          <span>Priority Emergency Route &bull; {destinationName}</span>
+          <span>Emergency directions &bull; {destinationName}</span>
         </div>
       )}
 
       <div className="flex items-center gap-4 sm:gap-5">
-        {/* Maneuver Icon in high-contrast badge */}
-        <div className="w-13 h-13 sm:w-14 sm:h-14 rounded-2xl bg-blue-600/90 border border-blue-400/30 flex items-center justify-center shrink-0 shadow-inner">
+        <div className="w-13 h-13 sm:w-14 sm:h-14 rounded-2xl bg-gradient-to-br from-rose-600 to-rose-700 border border-rose-500/40 flex items-center justify-center shrink-0 shadow-lg shadow-rose-950/60">
           {getManeuverIcon(currentInstruction.maneuver)}
         </div>
 
-        {/* Big Distance & Street Direction Instruction */}
         <div className="min-w-0 flex-1">
           <div className="flex items-baseline gap-2">
-            <span className="text-2xl sm:text-3xl font-black tracking-tight text-white">
+            <span className="text-2xl sm:text-3xl font-black tracking-tight text-white tabular-nums">
               {currentInstruction.distanceToNext}
             </span>
-            <span className="text-xs sm:text-sm font-medium text-slate-400 truncate">
+            <span className="text-xs sm:text-sm font-medium text-zinc-400 truncate">
               to {currentInstruction.streetName}
             </span>
           </div>
-          <p className="text-sm sm:text-base font-bold text-slate-100 truncate mt-0.5">
+          <p className="text-sm sm:text-base font-bold text-zinc-100 truncate mt-0.5">
             {currentInstruction.instruction}
           </p>
         </div>
       </div>
 
-      {/* Next Upcoming Instruction Hint */}
       {nextInstruction && (
-        <div className="mt-3 pt-2.5 border-t border-slate-800/80 flex items-center justify-between text-xs text-slate-400">
+        <div className="mt-3 pt-2.5 border-t border-white/10 flex items-center justify-between text-xs text-zinc-400">
           <div className="flex items-center gap-1.5 truncate">
-            <span className="font-semibold uppercase tracking-wider text-[10px] text-slate-500">
+            <span className="font-mono font-semibold uppercase tracking-wider text-[10px] text-zinc-400">
               Then:
             </span>
-            <span className="truncate text-slate-300 font-medium">
+            <span className="truncate text-zinc-300 font-medium">
               {nextInstruction.instruction}
             </span>
           </div>
-          <span className="shrink-0 font-mono text-[11px] text-slate-400 pl-2">
+          <span className="shrink-0 font-mono text-[11px] text-zinc-400 pl-2">
             {nextInstruction.distanceToNext}
           </span>
         </div>

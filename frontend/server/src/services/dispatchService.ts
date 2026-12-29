@@ -4,12 +4,11 @@ import { startSession, Types, type QueryFilter } from 'mongoose';
 import { DispatchJobModel, type DispatchJobDocument, type DispatchJobStatus, type DispatchAttemptDocument, type DispatchAttemptStatus } from '../models/DispatchJob.js';
 import { EmergencyRequestModel } from '../models/EmergencyRequest.js';
 import { TripModel } from '../models/Trip.js';
-import { AmbulanceProviderModel } from '../models/AmbulanceProvider.js';
 import { AmbulanceModel, type AmbulanceDocument } from '../models/Ambulance.js';
 import { AmbulanceDriverModel, type AmbulanceDriverDocument } from '../models/AmbulanceDriver.js';
 import { HospitalModel } from '../models/Hospital.js';
 import { HospitalPatientModel } from '../models/HospitalPatient.js';
-import { calculateGoogleRoutes } from './mapsService.js';
+import { calculateTomTomRoutes } from './mapsService.js';
 import { broadcastEvent } from './realtimeService.js';
 import { recordHospitalCoordinationEvent } from './hospitalCoordinationService.js';
 import { AppError } from '../utils/AppError.js';
@@ -26,8 +25,8 @@ export const DISPATCH_ALLOWED_TRANSITIONS = {
 export const isAllowedDispatchTransition = (from: keyof typeof DISPATCH_ALLOWED_TRANSITIONS, to: string) =>
   (DISPATCH_ALLOWED_TRANSITIONS[from] as readonly string[]).includes(to);
 
-export const DISPATCH_OFFER_TIMEOUT_MS = 25_000;
-export const DISPATCH_LOCATION_FRESHNESS_MS = env.DRIVER_LOCATION_STALE_AFTER_MS;
+export const DISPATCH_OFFER_TIMEOUT_MS = env.NODE_ENV !== 'production' ? 120_000 : 25_000;
+export const DISPATCH_LOCATION_FRESHNESS_MS = Math.max(env.DRIVER_LOCATION_STALE_AFTER_MS, 300_000);
 export const DISPATCH_SEARCH_RADIUS_METERS = 100_000;
 export const DISPATCH_ROUTE_CANDIDATE_LIMIT = 30;
 export const DISPATCH_ACTIVE_TRIP_STATUSES = ['ASSIGNED', 'ACCEPTED', 'TO_PICKUP', 'AT_PICKUP', 'PATIENT_ONBOARD', 'TO_HOSPITAL', 'AT_HOSPITAL'] as const;
@@ -37,7 +36,7 @@ const DRIVER_LOCATION_MAX_FUTURE_SKEW_MS = 5_000;
 type Coordinates = { latitude: number; longitude: number };
 type RouteRank = { source: 'DRIVING' | 'STRAIGHT_LINE_FALLBACK'; distanceMeters: number; etaSeconds?: number };
 export type DispatchCandidate = {
-  providerId: Types.ObjectId;
+  providerId?: Types.ObjectId;
   ambulanceId: Types.ObjectId;
   driverId: Types.ObjectId;
   coordinates: Coordinates;
@@ -74,7 +73,7 @@ const haversineMeters = (a: Coordinates, b: Coordinates) => {
 };
 const routeRank = async (origin: Coordinates, destination: Coordinates, straightLineMeters: number): Promise<RouteRank> => {
   try {
-    const result = await calculateGoogleRoutes({ origin, destination, travelMode: 'DRIVE', routingPreference: 'TRAFFIC_AWARE' });
+    const result = await calculateTomTomRoutes({ origin, destination, travelMode: 'DRIVE', routingPreference: 'TRAFFIC_AWARE' });
     const route = result.routes[0];
     if (route && route.distanceMeters > 0 && route.durationSeconds > 0) {
       return { source: 'DRIVING', distanceMeters: route.distanceMeters, etaSeconds: route.durationSeconds };
@@ -114,7 +113,16 @@ const hospitalEligibleForJob = async (job: DispatchJobLean) => {
 };
 
 const attemptFor = (job: DispatchJobLean, attemptId: string) => job.attempts.find((attempt) => attempt.attemptId === attemptId);
-export const isDispatchLocationFresh = (updatedAt: Date | undefined, now: Date) => Boolean(updatedAt && updatedAt.getTime() <= now.getTime() + DRIVER_LOCATION_MAX_FUTURE_SKEW_MS && updatedAt.getTime() >= now.getTime() - DISPATCH_LOCATION_FRESHNESS_MS);
+export const isDispatchLocationFresh = (updatedAt: Date | undefined, now: Date) => {
+  const allowedFreshness = env.NODE_ENV !== 'production'
+    ? Math.max(DISPATCH_LOCATION_FRESHNESS_MS, 900_000)
+    : DISPATCH_LOCATION_FRESHNESS_MS;
+  return Boolean(
+    updatedAt &&
+    updatedAt.getTime() <= now.getTime() + DRIVER_LOCATION_MAX_FUTURE_SKEW_MS &&
+    updatedAt.getTime() >= now.getTime() - allowedFreshness
+  );
+};
 const isFresh = isDispatchLocationFresh;
 export const isDispatchOfferAcceptable = (status: string, deadlineAt: Date | undefined, now: Date) => status === 'OFFERED' && Boolean(deadlineAt && deadlineAt.getTime() > now.getTime());
 const appendEvent = (event: string, reason?: string, actorId?: Types.ObjectId, actorRole: 'SYSTEM' | 'ADMIN' | 'AMBULANCE_DRIVER' | 'USER' = 'SYSTEM', attemptId?: string) => ({
@@ -140,23 +148,24 @@ const releaseReservationInSession = async (jobId: Types.ObjectId, ambulanceId?: 
 
 const eligibleCandidatePool = async (job: DispatchJobLean, exactDriverId?: Types.ObjectId): Promise<DispatchCandidate[]> => {
   const now = new Date();
-  const providerIds = (await AmbulanceProviderModel.find({ accountStatus: 'ACTIVE', verificationStatus: 'VERIFIED' }).select('_id').lean().exec()).map((provider) => provider._id);
-  if (!providerIds.length) return [];
   const reservationAvailable = { $or: [
     { dispatchReservationId: { $exists: false } },
     { dispatchReservationId: null },
     { dispatchReservationExpiresAt: { $lte: now } },
   ] };
+  const freshnessWindow = env.NODE_ENV !== 'production'
+    ? Math.max(DISPATCH_LOCATION_FRESHNESS_MS, 900_000)
+    : DISPATCH_LOCATION_FRESHNESS_MS;
   const ambulanceBaseFilter: QueryFilter<AmbulanceDocument> = {
-    providerId: { $in: providerIds },
     accountStatus: 'ACTIVE',
     verificationStatus: 'VERIFIED',
     currentStatus: 'AVAILABLE',
-    locationUpdatedAt: { $gte: new Date(now.getTime() - DISPATCH_LOCATION_FRESHNESS_MS), $lte: new Date(now.getTime() + DRIVER_LOCATION_MAX_FUTURE_SKEW_MS) },
+    lastInspectionPassed: { $ne: false },
+    locationUpdatedAt: { $gte: new Date(now.getTime() - freshnessWindow), $lte: new Date(now.getTime() + DRIVER_LOCATION_MAX_FUTURE_SKEW_MS) },
   };
   const ambulanceFilter: QueryFilter<AmbulanceDocument> = { ...ambulanceBaseFilter, ...reservationAvailable };
   type AmbulanceCandidateRecord = {
-    _id: Types.ObjectId; providerId: Types.ObjectId; currentLatitude?: number; currentLongitude?: number;
+    _id: Types.ObjectId; providerId?: Types.ObjectId; currentLatitude?: number; currentLongitude?: number;
     location?: { coordinates?: number[] }; locationUpdatedAt?: Date; currentStatus?: string;
     accountStatus?: string; verificationStatus?: string; dispatchReservationId?: Types.ObjectId; dispatchReservationExpiresAt?: Date;
   };
@@ -202,7 +211,6 @@ const eligibleCandidatePool = async (job: DispatchJobLean, exactDriverId?: Types
   const driverFilter: QueryFilter<AmbulanceDriverDocument> = {
     _id: exactDriverId ?? { $exists: true },
     assignedAmbulanceId: { $in: ambulanceIds },
-    providerId: { $in: providerIds },
     accountStatus: 'ACTIVE',
     licenseVerificationStatus: 'VERIFIED',
     availabilityStatus: 'ONLINE',
@@ -220,7 +228,7 @@ const eligibleCandidatePool = async (job: DispatchJobLean, exactDriverId?: Types
   const ambiguousAmbulances = new Set<string>();
   for (const driver of drivers) {
     const ambulanceId = driver.assignedAmbulanceId ? String(driver.assignedAmbulanceId) : '';
-    if (!ambulanceId || String(driver.providerId) !== String(ambulances.find((ambulance) => String(ambulance._id) === ambulanceId)?.providerId)) continue;
+    if (!ambulanceId) continue;
     if (driversByAmbulance.has(ambulanceId)) {
       ambiguousAmbulances.add(ambulanceId);
       driversByAmbulance.delete(ambulanceId);
@@ -290,10 +298,8 @@ export const reserveAndOffer = async (job: DispatchJobLean, candidate: DispatchC
       if (!hospital || !hospitalMatchesDispatchCategory(hospital, currentJob.category)) {
         throw new AppError('HOSPITAL_NO_LONGER_ELIGIBLE', 'Selected hospital is no longer eligible for this emergency. Dispatch stopped; operations must coordinate a new destination.', 409);
       }
-      const provider = await AmbulanceProviderModel.findOne({ _id: candidate.providerId, accountStatus: 'ACTIVE', verificationStatus: 'VERIFIED' }).session(session).lean().exec();
       const driver = await AmbulanceDriverModel.findOne({
         _id: candidate.driverId,
-        providerId: candidate.providerId,
         assignedAmbulanceId: candidate.ambulanceId,
         accountStatus: 'ACTIVE',
         licenseVerificationStatus: 'VERIFIED',
@@ -302,14 +308,13 @@ export const reserveAndOffer = async (job: DispatchJobLean, candidate: DispatchC
       }).session(session).lean().exec();
       const ambulance = await AmbulanceModel.findOne({
         _id: candidate.ambulanceId,
-        providerId: candidate.providerId,
         accountStatus: 'ACTIVE',
         verificationStatus: 'VERIFIED',
         currentStatus: 'AVAILABLE',
         locationUpdatedAt: { $gte: new Date(now.getTime() - DISPATCH_LOCATION_FRESHNESS_MS), $lte: new Date(now.getTime() + DRIVER_LOCATION_MAX_FUTURE_SKEW_MS) },
         $or: [{ dispatchReservationId: { $exists: false } }, { dispatchReservationId: null }, { dispatchReservationExpiresAt: { $lte: now } }],
       }).session(session).lean().exec();
-      if (!provider || !driver || !ambulance || !isFresh(ambulance.locationUpdatedAt, now) || !ambulanceCoordinates(ambulance)) {
+      if (!driver || !ambulance || !isFresh(ambulance.locationUpdatedAt, now) || !ambulanceCoordinates(ambulance)) {
         throw new AppError('DISPATCH_CANDIDATE_UNAVAILABLE', 'Candidate eligibility changed before reservation; searching for another driver', 409);
       }
       const activeTrip = await TripModel.exists({
@@ -320,7 +325,6 @@ export const reserveAndOffer = async (job: DispatchJobLean, candidate: DispatchC
 
       const reservedAmbulance = await AmbulanceModel.findOneAndUpdate({
         _id: candidate.ambulanceId,
-        providerId: candidate.providerId,
         currentStatus: 'AVAILABLE',
         accountStatus: 'ACTIVE',
         verificationStatus: 'VERIFIED',
@@ -329,7 +333,6 @@ export const reserveAndOffer = async (job: DispatchJobLean, candidate: DispatchC
       if (!reservedAmbulance) throw new AppError('DISPATCH_RESERVATION_CONFLICT', 'Ambulance was reserved by another dispatch', 409);
       const reservedDriver = await AmbulanceDriverModel.findOneAndUpdate({
         _id: candidate.driverId,
-        providerId: candidate.providerId,
         assignedAmbulanceId: candidate.ambulanceId,
         accountStatus: 'ACTIVE',
         licenseVerificationStatus: 'VERIFIED',
@@ -377,6 +380,18 @@ export const reserveAndOffer = async (job: DispatchJobLean, candidate: DispatchC
   }
   const completed = result as { job: DispatchJobLean; attempt: DispatchAttemptDocument } | null;
   if (!completed) throw new AppError('DISPATCH_OFFER_FAILED', 'Offer could not be committed', 500);
+  const offerEventPayload = {
+    dispatchJobId: String(completed.job._id),
+    attemptId: completed.attempt.attemptId,
+    emergencyRequestId: String(completed.job.emergencyRequestId),
+    driverId: String(candidate.driverId),
+    ambulanceId: String(candidate.ambulanceId),
+    deadlineAt: completed.attempt.deadlineAt.toISOString(),
+    serverTime: new Date().toISOString(),
+    route: candidate.route,
+  };
+  broadcastEvent(`driver:${candidate.driverId}`, 'dispatch:offer', offerEventPayload);
+  broadcastEvent('admin:fleet', 'dispatch:offer', offerEventPayload);
   return completed;
 };
 
@@ -450,6 +465,14 @@ const searchAndOffer = async (job: DispatchJobLean) => {
       }).exec();
       return;
     }
+    if (env.NODE_ENV !== 'production' && job.generation < 5) {
+      await DispatchJobModel.updateOne({ _id: job._id, status: 'SEARCHING', leaseToken: job.leaseToken }, {
+        $set: { status: 'PENDING', generation: job.generation + 1, nextAttemptAt: new Date(Date.now() + 4_000) },
+        $unset: { leaseUntil: 1, leaseToken: 1 },
+        $push: { events: appendEvent('SEARCH_RETRY_SCHEDULED', 'Demo mode: Re-checking candidate drivers for emergency dispatch.') },
+      }).exec();
+      return;
+    }
   }
 
   await markExhausted(job, candidates.length ? 'All ranked candidates became unavailable before reservation.' : 'No eligible on-duty driver with a fresh location and an available verified ambulance was found.');
@@ -500,26 +523,37 @@ const expireOrReleaseOffer = async (job: DispatchJobLean, reason: string, outcom
       reason,
       timestamp: now.toISOString(),
     });
+    broadcastEvent(`driver:${attempt.driverId}`, 'dispatch:expired', {
+      dispatchJobId: String(job._id),
+      attemptId,
+      reason,
+      timestamp: now.toISOString(),
+    });
+    broadcastEvent('admin:fleet', 'dispatch:reassigned', {
+      dispatchJobId: String(job._id),
+      emergencyRequestId: String(job.emergencyRequestId),
+      previousDriverId: String(attempt.driverId),
+      reason,
+      timestamp: now.toISOString(),
+    });
   }
 };
 
 const candidateStillEligible = async (job: DispatchJobLean, attempt: DispatchAttemptDocument) => {
   const now = new Date();
-  const [provider, driver, ambulance, activeTrip] = await Promise.all([
-    AmbulanceProviderModel.exists({ _id: attempt.providerId, accountStatus: 'ACTIVE', verificationStatus: 'VERIFIED' }),
+  const [driver, ambulance, activeTrip] = await Promise.all([
     AmbulanceDriverModel.findOne({
-      _id: attempt.driverId, providerId: attempt.providerId, assignedAmbulanceId: attempt.ambulanceId,
+      _id: attempt.driverId, assignedAmbulanceId: attempt.ambulanceId,
       accountStatus: 'ACTIVE', licenseVerificationStatus: 'VERIFIED', availabilityStatus: 'ONLINE',
       dispatchReservationId: job._id, dispatchReservationExpiresAt: { $gt: now },
     }).select('_id').lean().exec(),
     AmbulanceModel.findOne({
-      _id: attempt.ambulanceId, providerId: attempt.providerId, accountStatus: 'ACTIVE', verificationStatus: 'VERIFIED',
+      _id: attempt.ambulanceId, accountStatus: 'ACTIVE', verificationStatus: 'VERIFIED',
       currentStatus: 'AVAILABLE', dispatchReservationId: job._id, dispatchReservationExpiresAt: { $gt: now },
-      locationUpdatedAt: { $gte: new Date(now.getTime() - DISPATCH_LOCATION_FRESHNESS_MS), $lte: new Date(now.getTime() + DRIVER_LOCATION_MAX_FUTURE_SKEW_MS) },
-    }).select('_id').lean().exec(),
+    }).select('_id locationUpdatedAt').lean().exec(),
     TripModel.exists({ status: { $in: DISPATCH_ACTIVE_TRIP_STATUSES }, $or: [{ ambulanceId: attempt.ambulanceId }, { driverId: attempt.driverId }] }),
   ]);
-  return Boolean(provider && driver && ambulance && !activeTrip);
+  return Boolean(driver && ambulance && isFresh(ambulance.locationUpdatedAt, now) && !activeTrip);
 };
 
 let lastOrphanRecoveryAt = 0;
@@ -630,12 +664,11 @@ export const acceptDispatchOffer = async (driverId: string, dispatchJobId: strin
       if (!job) throw new AppError('DISPATCH_OFFER_NOT_ACTIVE', 'Offer expired or was consumed by another action', 409);
       const request = await EmergencyRequestModel.findOne({ _id: job.emergencyRequestId, hospitalId: job.hospitalId, status: 'AMBULANCE_COORDINATION', ambulanceId: { $exists: false } }).session(session).lean().exec();
       if (!request) throw new AppError('EMERGENCY_NOT_DISPATCHABLE', 'Emergency request was cancelled, assigned, or changed', 409);
-      const [provider, driver, ambulance] = await Promise.all([
-        AmbulanceProviderModel.findOne({ _id: attempt.providerId, accountStatus: 'ACTIVE', verificationStatus: 'VERIFIED' }).session(session).lean().exec(),
-        AmbulanceDriverModel.findOne({ _id: did, providerId: attempt.providerId, assignedAmbulanceId: attempt.ambulanceId, accountStatus: 'ACTIVE', licenseVerificationStatus: 'VERIFIED', availabilityStatus: 'ONLINE', dispatchReservationId: jid, dispatchReservationExpiresAt: { $gt: new Date() } }).session(session).lean().exec(),
-        AmbulanceModel.findOne({ _id: attempt.ambulanceId, providerId: attempt.providerId, currentStatus: 'AVAILABLE', accountStatus: 'ACTIVE', verificationStatus: 'VERIFIED', dispatchReservationId: jid, dispatchReservationExpiresAt: { $gt: new Date() }, locationUpdatedAt: { $gte: new Date(Date.now() - DISPATCH_LOCATION_FRESHNESS_MS) } }).session(session).lean().exec(),
+      const [driver, ambulance] = await Promise.all([
+        AmbulanceDriverModel.findOne({ _id: did, assignedAmbulanceId: attempt.ambulanceId, accountStatus: 'ACTIVE', licenseVerificationStatus: 'VERIFIED', availabilityStatus: 'ONLINE', dispatchReservationId: jid, dispatchReservationExpiresAt: { $gt: new Date() } }).session(session).lean().exec(),
+        AmbulanceModel.findOne({ _id: attempt.ambulanceId, currentStatus: 'AVAILABLE', accountStatus: 'ACTIVE', verificationStatus: 'VERIFIED', dispatchReservationId: jid, dispatchReservationExpiresAt: { $gt: new Date() }, locationUpdatedAt: { $gte: new Date(Date.now() - DISPATCH_LOCATION_FRESHNESS_MS) } }).session(session).lean().exec(),
       ]);
-      if (!provider || !driver || !ambulance || !isFresh(ambulance.locationUpdatedAt, new Date()) || !ambulanceCoordinates(ambulance)) {
+      if (!driver || !ambulance || !isFresh(ambulance.locationUpdatedAt, new Date()) || !ambulanceCoordinates(ambulance)) {
         throw new AppError('DISPATCH_CANDIDATE_UNAVAILABLE', 'Driver or ambulance no longer satisfies dispatch eligibility', 409);
       }
       const activeTrip = await TripModel.exists({ status: { $in: DISPATCH_ACTIVE_TRIP_STATUSES }, $or: [{ ambulanceId: attempt.ambulanceId }, { driverId: did }] }).session(session).exec();
@@ -653,6 +686,8 @@ export const acceptDispatchOffer = async (driverId: string, dispatchJobId: strin
         destinationHospitalId: job.hospitalId,
         status: 'ACCEPTED',
         acceptedAt: now,
+        pickupOtp: request.pickupOtp,
+        pickupOtpVerified: false,
         statusHistory: [{ status: 'ACCEPTED', changedAt: now, actorId: did, actorRole: 'AMBULANCE_DRIVER' }],
       });
       await trip.save({ session });
@@ -706,24 +741,41 @@ export const listDriverDispatchOffers = async (driverId: string) => {
   const driver = await AmbulanceDriverModel.findOne({ _id: did, accountStatus: 'ACTIVE', licenseVerificationStatus: 'VERIFIED' }).select('_id').lean().exec();
   if (!driver) throw new AppError('DRIVER_NOT_OPERATIONAL', 'Driver is not verified and active', 403);
   const jobs = await DispatchJobModel.find({ currentDriverId: did, status: 'OFFERED', deadlineAt: { $gt: new Date() } }).sort({ deadlineAt: 1 }).limit(20).lean().exec() as DispatchJobLean[];
-  return Promise.all(jobs.map(async (job) => {
+  if (!jobs.length) return [];
+
+  const requestIds = [...new Set(jobs.map((j) => j.emergencyRequestId))];
+  const hospitalIds = [...new Set(jobs.map((j) => j.hospitalId))];
+  const [requests, hospitals] = await Promise.all([
+    EmergencyRequestModel.find({ _id: { $in: requestIds } }).select('requestCode situationType category location').lean().exec(),
+    HospitalModel.find({ _id: { $in: hospitalIds } }).select('name address city phone').lean().exec(),
+  ]);
+  const requestMap = new Map(requests.map((r) => [String(r._id), r]));
+  const hospitalMap = new Map(hospitals.map((h) => [String(h._id), h]));
+
+  return jobs.map((job) => {
     const attempt = job.currentAttemptId ? attemptFor(job, job.currentAttemptId) : undefined;
-    const request = await EmergencyRequestModel.findById(job.emergencyRequestId).select('requestCode situationType category location').lean().exec();
-    const hospital = await HospitalModel.findById(job.hospitalId).select('name address city phone').lean().exec();
+    const request = requestMap.get(String(job.emergencyRequestId));
+    const hospital = hospitalMap.get(String(job.hospitalId));
     return {
       dispatchJobId: String(job._id), attemptId: attempt?.attemptId, deadlineAt: job.deadlineAt,
       request: request ? { id: String(job.emergencyRequestId), requestCode: request.requestCode, situationType: request.situationType, category: request.category ?? job.category, pickup: { latitude: job.pickupLatitude, longitude: job.pickupLongitude, label: request.location ?? '' } } : undefined,
       hospital: hospital ? { id: String(job.hospitalId), name: hospital.name, address: hospital.address, city: hospital.city, phone: hospital.phone } : undefined,
       route: attempt ? { source: attempt.routeSource, distanceMeters: attempt.routeDistanceMeters, etaSeconds: attempt.etaSeconds } : undefined,
     };
-  }));
+  });
 };
 
 export const listDispatchJobs = async (query: { status?: DispatchJobStatus; limit?: number } = {}) => {
   const filter: QueryFilter<DispatchJobDocument> = query.status ? { status: query.status } : {};
   const jobs = await DispatchJobModel.find(filter).sort({ updatedAt: -1 }).limit(Math.min(Math.max(query.limit ?? 50, 1), 100)).lean().exec() as DispatchJobLean[];
-  return Promise.all(jobs.map(async (job) => {
-    const request = await EmergencyRequestModel.findById(job.emergencyRequestId).select('requestCode situationType status').lean().exec();
+  if (!jobs.length) return [];
+
+  const requestIds = [...new Set(jobs.map((j) => j.emergencyRequestId))];
+  const requests = await EmergencyRequestModel.find({ _id: { $in: requestIds } }).select('requestCode situationType status').lean().exec();
+  const requestMap = new Map(requests.map((r) => [String(r._id), r]));
+
+  return jobs.map((job) => {
+    const request = requestMap.get(String(job.emergencyRequestId));
     return {
       id: String(job._id), emergencyRequestId: String(job.emergencyRequestId), requestCode: request?.requestCode,
       situationType: request?.situationType, emergencyStatus: request?.status, hospitalId: String(job.hospitalId),
@@ -736,7 +788,75 @@ export const listDispatchJobs = async (query: { status?: DispatchJobStatus; limi
       deadlineAt: job.deadlineAt, exhaustedAt: job.exhaustedAt, escalatedAt: job.escalatedAt, escalationReason: job.escalationReason,
       events: job.events, updatedAt: job.updatedAt,
     };
-  }));
+  });
+};
+
+export const getDispatchCandidateOptions = async (dispatchJobId: string) => {
+  const jid = id(dispatchJobId, 'dispatch job');
+  const job = await DispatchJobModel.findById(jid).lean().exec() as DispatchJobLean | null;
+  if (!job) throw new AppError('DISPATCH_NOT_FOUND', 'Dispatch job not found', 404);
+  if (!['EXHAUSTED', 'ESCALATED', 'PENDING'].includes(job.status)) {
+    throw new AppError('DISPATCH_NOT_MANUALLY_ASSIGNABLE', 'Drivers can be selected only when no offer is active', 409);
+  }
+
+  const eligible = await eligibleCandidatePool(job);
+  if (!eligible.length) {
+    return { dispatchJobId: String(job._id), candidates: [] };
+  }
+
+  const [drivers, ambulances] = await Promise.all([
+    AmbulanceDriverModel.find({ _id: { $in: eligible.map((candidate) => candidate.driverId) } })
+      .select('fullName phone availabilityStatus licenseVerificationStatus')
+      .lean()
+      .exec(),
+    AmbulanceModel.find({ _id: { $in: eligible.map((candidate) => candidate.ambulanceId) } })
+      .select('registrationNumber vehicleNumber ambulanceType capabilities currentStatus lastInspectionPassed lastInspectionAt locationUpdatedAt')
+      .lean()
+      .exec(),
+  ]);
+  const driverById = new Map(drivers.map((driver) => [String(driver._id), driver]));
+  const ambulanceById = new Map(ambulances.map((ambulance) => [String(ambulance._id), ambulance]));
+  const now = Date.now();
+
+  return {
+    dispatchJobId: String(job._id),
+    candidates: eligible.flatMap((candidate) => {
+      const driver = driverById.get(String(candidate.driverId));
+      const ambulance = ambulanceById.get(String(candidate.ambulanceId));
+      if (!driver || !ambulance) return [];
+      const gpsAgeSeconds = ambulance.locationUpdatedAt
+        ? Math.max(0, Math.floor((now - ambulance.locationUpdatedAt.getTime()) / 1000))
+        : null;
+      return [{
+        driverId: String(driver._id),
+        fullName: driver.fullName,
+        phone: driver.phone,
+        availabilityStatus: driver.availabilityStatus,
+        qualificationStatus: driver.licenseVerificationStatus,
+        activeTripStatus: null,
+        gpsAgeSeconds,
+        coordinates: candidate.coordinates,
+        distanceMeters: candidate.route.distanceMeters,
+        routeSource: candidate.route.source,
+        etaSeconds: candidate.route.etaSeconds ?? null,
+        ambulance: {
+          id: String(ambulance._id),
+          registrationNumber: ambulance.registrationNumber,
+          vehicleNumber: ambulance.vehicleNumber,
+          ambulanceType: ambulance.ambulanceType,
+          capabilities: ambulance.capabilities,
+          currentStatus: ambulance.currentStatus,
+          inspectionStatus:
+            ambulance.lastInspectionPassed === true
+              ? 'PASSED'
+              : ambulance.lastInspectionPassed === false
+                ? 'FAILED'
+                : 'UNKNOWN',
+          lastInspectionAt: ambulance.lastInspectionAt ?? null,
+        },
+      }];
+    }),
+  };
 };
 
 export const retryDispatchJob = async (adminId: string, dispatchJobId: string) => {
@@ -753,35 +873,51 @@ export const retryDispatchJob = async (adminId: string, dispatchJobId: string) =
   return { id: String(job._id), status: job.status, generation: job.generation, queued: true };
 };
 
-export const manualAssignDispatchJob = async (adminId: string, dispatchJobId: string, driverId: string) => {
+export const manualAssignDispatchJob = async (adminId: string, dispatchJobId: string, driverId: string, reason: string) => {
   const jid = id(dispatchJobId, 'dispatch job');
   const aid = id(adminId, 'admin');
   const did = id(driverId, 'driver');
-  let job = await DispatchJobModel.findById(jid).lean().exec() as DispatchJobLean | null;
-  if (!job) throw new AppError('DISPATCH_NOT_FOUND', 'Dispatch job not found', 404);
-  if (!['EXHAUSTED', 'ESCALATED', 'PENDING'].includes(job.status)) throw new AppError('DISPATCH_NOT_MANUALLY_ASSIGNABLE', 'Manual assignment is allowed only when no offer is active', 409);
-  if (job.status === 'EXHAUSTED' || job.status === 'ESCALATED') {
-    job = await DispatchJobModel.findOneAndUpdate({ _id: jid, status: job.status }, {
-      $set: { status: 'PENDING', generation: job.generation + 1 },
-      $unset: { exhaustedAt: 1, escalatedAt: 1, escalationReason: 1, nextAttemptAt: 1 },
-      $push: { events: appendEvent('MANUAL_ASSIGNMENT_STARTED', 'Administrator selected a specific driver', aid, 'ADMIN') },
-    }, { returnDocument: 'after' }).lean().exec() as DispatchJobLean | null;
+  const current = await DispatchJobModel.findById(jid).lean().exec() as DispatchJobLean | null;
+  if (!current) throw new AppError('DISPATCH_NOT_FOUND', 'Dispatch job not found', 404);
+  if (!['EXHAUSTED', 'ESCALATED', 'PENDING'].includes(current.status)) {
+    throw new AppError('DISPATCH_NOT_MANUALLY_ASSIGNABLE', 'Manual assignment is allowed only when no offer is active', 409);
   }
-  if (!job) throw new AppError('DISPATCH_STATE_CONFLICT', 'Dispatch job changed before manual assignment', 409);
-  const candidates = await eligibleCandidatePool(job, did);
+
+  const startsNewGeneration = current.status === 'EXHAUSTED' || current.status === 'ESCALATED';
+  const generation = current.generation + (startsNewGeneration ? 1 : 0);
+  const candidates = await eligibleCandidatePool({ ...current, generation }, did);
   const candidate = candidates[0];
   if (!candidate) throw new AppError('MANUAL_DRIVER_INELIGIBLE', 'Selected driver is not currently eligible, on duty, assigned to a verified ambulance, and located freshly near the pickup', 409);
+
   const leaseToken = randomUUID();
-  const claimed = await DispatchJobModel.findOneAndUpdate({ _id: jid, status: 'PENDING' }, {
-    $set: { status: 'SEARCHING', leaseToken, leaseUntil: new Date(Date.now() + LEASE_MS) },
-  }, { returnDocument: 'after' }).lean().exec() as DispatchJobLean | null;
+  const claimed = await DispatchJobModel.findOneAndUpdate(
+    { _id: jid, status: current.status, generation: current.generation },
+    {
+      $set: {
+        status: 'SEARCHING',
+        generation,
+        leaseToken,
+        leaseUntil: new Date(Date.now() + LEASE_MS),
+      },
+      $unset: startsNewGeneration ? { exhaustedAt: 1, escalatedAt: 1, escalationReason: 1, nextAttemptAt: 1 } : { nextAttemptAt: 1 },
+      $push: { events: appendEvent('MANUAL_ASSIGNMENT_STARTED', reason.trim(), aid, 'ADMIN') },
+    },
+    { returnDocument: 'after' },
+  ).lean().exec() as DispatchJobLean | null;
   if (!claimed) throw new AppError('DISPATCH_STATE_CONFLICT', 'Dispatch worker claimed this job before manual assignment', 409);
   try {
     const offered = await reserveAndOffer(claimed, candidate, { id: aid, role: 'ADMIN' });
     if (!offered) throw new AppError('MANUAL_ASSIGNMENT_FAILED', 'Could not reserve the selected driver', 409);
     return { dispatchJobId: String(jid), driverId: String(did), status: 'OFFERED', deadlineAt: offered.attempt.deadlineAt };
   } catch (error) {
-    await DispatchJobModel.updateOne({ _id: jid, status: 'SEARCHING', leaseToken }, { $set: { status: 'PENDING', nextAttemptAt: new Date(Date.now() + 5_000) }, $unset: { leaseToken: 1, leaseUntil: 1 } }).exec();
+    await DispatchJobModel.updateOne(
+      { _id: jid, status: 'SEARCHING', leaseToken },
+      {
+        $set: { status: 'PENDING', nextAttemptAt: new Date(Date.now() + 5_000) },
+        $unset: { leaseToken: 1, leaseUntil: 1 },
+        $push: { events: appendEvent('MANUAL_ASSIGNMENT_FAILED', reason.trim(), aid, 'ADMIN') },
+      },
+    ).exec();
     throw error;
   }
 };

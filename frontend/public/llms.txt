@@ -1,0 +1,24 @@
+# ResQ
+
+> ResQ is an emergency response and healthcare coordination platform connecting citizens, verified hospitals, and ambulance fleets for real-time dispatch, hospital bed coordination, and medical transport.
+
+## Public Pages
+
+- [Home](/) : Platform overview and emergency coordination entry point.
+- [Explore Care Network](/explore) : Browse nearby emergency care and verified medical facilities.
+- [Emergency SOS](/sos) : Guest emergency dispatch trigger for immediate assistance.
+- [About ResQ](/about) : Mission, network architecture, and emergency response capabilities.
+- [Help Center](/help) : Frequently asked questions, emergency numbers, and onboarding guidance.
+- [Contact](/contact) : Support and institutional coordination contact details.
+- [Sign In](/login) : Account access for citizens, hospitals, and ambulance drivers.
+- [Create Account](/register) : Registration flow for citizens and care teams.
+- [Privacy Policy](/privacy) : Data handling and emergency privacy standards.
+- [Terms of Service](/terms) : Platform terms and operational guidelines.
+
+## Emergency Helplines (India)
+
+- Ambulance: 108
+- National Emergency Number: 112
+- Police: 100
+- Fire Service: 101
+- Women's Helpline: 181

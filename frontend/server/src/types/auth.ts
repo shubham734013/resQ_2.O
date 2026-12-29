@@ -20,6 +20,10 @@ export interface AuthenticatedIdentity {
   registrationNumber?: string;
   hospitalType?: string;
   serviceType?: string;
+  staffMemberId?: string;
+  staffRole?: string;
+  permissions?: string[];
+  mfaEnabled?: boolean;
 }
 export interface AuthenticatedRequest extends Request { auth?: AuthenticatedIdentity; }
 export interface JwtClaims {
@@ -42,5 +46,8 @@ export interface JwtClaims {
   registrationNumber?: string;
   hospitalType?: string;
   serviceType?: string;
+  staffMemberId?: string;
+  staffRole?: string;
   jti?: string;
+  sid?: string;
 }

@@ -1,4 +1,3 @@
-import { motion, useReducedMotion } from 'framer-motion';
 import {
   Navigation,
   Clock,
@@ -31,7 +30,6 @@ export const FacilityPreview = ({
   isFloating = false,
 }: FacilityPreviewProps) => {
   const navigate = useNavigate();
-  const shouldReduceMotion = useReducedMotion();
 
   if (!facility) return null;
 
@@ -56,13 +54,9 @@ export const FacilityPreview = ({
   };
 
   return (
-    <motion.section
-      aria-label={`Selected facility: ${facility.name}`}
-      initial={shouldReduceMotion ? { opacity: 1 } : { opacity: 0, y: 8 }}
-      animate={{ opacity: 1, y: 0 }}
-      exit={shouldReduceMotion ? { opacity: 0 } : { opacity: 0, y: 8 }}
-      transition={{ duration: 0.18, ease: 'easeOut' }}
-      className={`bg-zinc-950/95 backdrop-blur-xl border border-white/15 rounded-2xl p-5 text-left shadow-2xl space-y-4 ${
+    <section
+      aria-label={`Selected hospital: ${facility.name}`}
+      className={`page-enter bg-zinc-950/95 backdrop-blur-xl border border-white/15 rounded-2xl p-5 text-left shadow-2xl space-y-4 ${
         isFloating ? 'shadow-rose-950/20 ring-1 ring-white/10' : ''
       } ${className}`}
     >
@@ -72,7 +66,7 @@ export const FacilityPreview = ({
           <button
             type="button"
             onClick={onClose}
-            aria-label="Dismiss facility preview"
+            aria-label="Close hospital details"
             className="w-12 h-1 rounded-full bg-white/20 hover:bg-white/40 cursor-pointer"
           />
         </div>
@@ -84,17 +78,17 @@ export const FacilityPreview = ({
           {facility.emergencyAvailable ? (
             <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-medium bg-rose-500/10 text-rose-300 border border-rose-500/20">
               <span className="h-1.5 w-1.5 rounded-full bg-rose-400 animate-pulse" />
-              <span>24/7 Emergency</span>
+              <span>Emergency care</span>
             </span>
           ) : (
             <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-medium bg-blue-500/10 text-blue-300 border border-blue-500/20">
-              <span>Urgent Care Services</span>
+              <span>Urgent care</span>
             </span>
           )}
           {facility.verified && (
             <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-xs font-medium bg-emerald-500/10 text-emerald-400 border border-emerald-500/20">
               <ShieldCheck className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
-              <span>Verified</span>
+              <span>Checked</span>
             </span>
           )}
           {facility.openStatus && (
@@ -118,7 +112,7 @@ export const FacilityPreview = ({
                   .catch(() => {});
               }
             }}
-            aria-label="Share facility information"
+            aria-label="Share hospital details"
             className="p-1.5 text-zinc-400 hover:text-white rounded-lg hover:bg-white/[0.06] transition-colors cursor-pointer"
           >
             <Share2 className="w-4 h-4" />
@@ -127,7 +121,7 @@ export const FacilityPreview = ({
             <button
               type="button"
               onClick={onClose}
-              aria-label="Dismiss facility preview"
+              aria-label="Close hospital details"
               className="p-1.5 text-zinc-400 hover:text-white rounded-lg hover:bg-white/[0.06] transition-colors cursor-pointer"
             >
               <X className="w-4 h-4" />
@@ -152,7 +146,7 @@ export const FacilityPreview = ({
           </div>
           {facility.estimatedTime && (
             <div className="flex items-center gap-1 text-[11px] font-mono text-zinc-400 justify-end mt-0.5">
-              <Clock className="w-3 h-3 text-zinc-500" aria-hidden="true" />
+              <Clock className="w-3 h-3 text-zinc-400" aria-hidden="true" />
               <span>{facility.estimatedTime}</span>
             </div>
           )}
@@ -162,7 +156,7 @@ export const FacilityPreview = ({
       {/* Capabilities Pills Preview */}
       {facility.capabilities && facility.capabilities.length > 0 && (
         <div>
-          <span className="text-[10px] font-mono uppercase tracking-wider text-zinc-500 block mb-2">
+          <span className="text-[10px] font-mono uppercase tracking-wider text-zinc-400 block mb-2">
             Capabilities & Triage
           </span>
           <div className="flex flex-wrap gap-1.5">
@@ -196,7 +190,7 @@ export const FacilityPreview = ({
 
       {/* Footer Info & Explicit Actions */}
       <div className="pt-3 border-t border-white/[0.08] flex flex-wrap items-center justify-between gap-3">
-        <div className="text-[11px] font-mono text-zinc-500 flex items-center gap-2">
+        <div className="text-[11px] font-mono text-zinc-400 flex items-center gap-2">
           <span>Updated {facility.lastUpdated}</span>
           <span>•</span>
           <span className="text-zinc-400">{facility.phone}</span>
@@ -219,7 +213,7 @@ export const FacilityPreview = ({
             aria-label={`View details for ${facility.name}`}
             className="flex-1 sm:flex-initial px-3.5 py-2 rounded-xl text-xs font-semibold bg-white/[0.04] hover:bg-white/[0.08] border border-white/10 text-rose-400 hover:text-rose-300 transition-all flex items-center justify-center gap-1.5 cursor-pointer"
           >
-            <span>View Details</span>
+            <span>View details</span>
             <ArrowRight className="w-3.5 h-3.5" />
           </button>
 
@@ -234,6 +228,6 @@ export const FacilityPreview = ({
           </button>
         </div>
       </div>
-    </motion.section>
+    </section>
   );
 };

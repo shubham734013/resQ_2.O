@@ -1,7 +1,8 @@
 import { useMapRoute } from '../../hooks/useMapRoute';
 import { Navigation, Clock, MapPin, Compass, RefreshCw } from 'lucide-react';
 import type { Facility, UserLocation } from '../../types/facility';
-import { MapView, darkMapStyle } from '../map/MapView';
+import { MapView } from '../map/MapView';
+import { darkMapStyle } from '../map/darkMapStyle';
 
 export interface FacilityLocationProps {
   facility: Facility;
@@ -34,7 +35,7 @@ export const FacilityLocation = ({ facility, userLocation, className = '' }: Fac
                 : 'bg-white/[0.04] text-zinc-400 border border-white/10'
             }`}
           >
-            {route ? 'Google High-Speed Route' : 'Route Calculating'}
+            {route ? 'TomTom High-Speed Route' : 'Route Calculating'}
           </span>
         </div>
 
@@ -45,7 +46,7 @@ export const FacilityLocation = ({ facility, userLocation, className = '' }: Fac
                 <Navigation className="w-3.5 h-3.5 text-rose-400" />
                 {route.distance}
               </span>
-              <span className="text-zinc-500">•</span>
+              <span className="text-zinc-400">•</span>
               <span className="flex items-center gap-1.5 text-zinc-300">
                 <Clock className="w-3.5 h-3.5 text-zinc-400" />
                 {route.duration}
@@ -54,7 +55,7 @@ export const FacilityLocation = ({ facility, userLocation, className = '' }: Fac
           ) : (
             <div className="text-zinc-400 text-xs">
               {isLoading
-                ? 'Calculating Google Route…'
+                ? 'Calculating TomTom Route…'
                 : isError
                 ? 'Route could not be calculated.'
                 : 'Allow location access for live route.'}
@@ -68,13 +69,12 @@ export const FacilityLocation = ({ facility, userLocation, className = '' }: Fac
               className="inline-flex items-center gap-1.5 font-mono text-xs text-rose-400 hover:text-rose-300 cursor-pointer"
             >
               <RefreshCw className="w-3 h-3" />
-              <span>Retry</span>
+              <span>Try again</span>
             </button>
           )}
         </div>
       </div>
 
-      {/* Embedded Native Google Maps Viewport with Dark Glass Frame & darkMapStyle */}
       <div className="border border-white/10 rounded-2xl overflow-hidden shadow-2xl h-[320px] lg:h-[400px] relative bg-[#070709]">
         {hasCoordinates && typeof latitude === 'number' && typeof longitude === 'number' ? (
           <MapView
@@ -87,7 +87,7 @@ export const FacilityLocation = ({ facility, userLocation, className = '' }: Fac
             className="h-full w-full"
           />
         ) : (
-          <div className="h-full flex items-center justify-center text-sm text-zinc-500">
+          <div className="h-full flex items-center justify-center text-sm text-zinc-400">
             Facility location is unavailable.
           </div>
         )}
@@ -99,7 +99,7 @@ export const FacilityLocation = ({ facility, userLocation, className = '' }: Fac
             <span className="truncate">{facility.name}</span>
           </div>
           <div className="flex items-center gap-2 text-[10px] text-zinc-400 font-mono mt-1">
-            <Compass className="w-3 h-3 text-zinc-500" />
+            <Compass className="w-3 h-3 text-zinc-400" />
             <span>{hasCoordinates ? `${latitude.toFixed(4)}, ${longitude.toFixed(4)}` : 'Coordinates unavailable'}</span>
           </div>
         </div>

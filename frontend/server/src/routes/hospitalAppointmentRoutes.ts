@@ -29,12 +29,14 @@ import {
   updateHospitalAvailabilitySettingsController,
 } from '../controllers/hospitalAppointmentController.js';
 import { AppError } from '../utils/AppError.js';
+import { assertHospitalStaffRequest } from '../services/hospitalStaffPermissions.js';
 
 export const appointmentRouter = Router();
 
 // Dispatcher for GET /api/v1/appointments/:id based on role
 const getAppointmentByIdDispatcher = async (req: AuthenticatedRequest, res: Response): Promise<void> => {
   if (req.auth?.role === 'HOSPITAL') {
+    assertHospitalStaffRequest(req, req.auth);
     return getHospitalAppointmentByIdController(req, res);
   }
   if (req.auth?.role === 'USER') {
@@ -63,7 +65,6 @@ appointmentRouter.post(
 appointmentRouter.get(
   '/mine',
   authenticate,
-  authorizeRole('USER'),
   validateQuery(listAppointmentsQuerySchema),
   listMyAppointmentsController
 );

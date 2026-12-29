@@ -1,17 +1,25 @@
 import bcrypt from 'bcrypt';
-import { createHash, randomUUID } from 'node:crypto';
+import { createHash, createHmac, randomBytes, randomInt, randomUUID, timingSafeEqual } from 'node:crypto';
 import jwt, { type JwtPayload } from 'jsonwebtoken';
 import { AuthSessionModel } from '../models/AuthSession.js';
+import { PasswordResetOtpModel } from '../models/PasswordResetOtp.js';
 import { ExternalIdentityModel } from '../models/ExternalIdentity.js';
 import { AmbulanceDriverModel } from '../models/AmbulanceDriver.js';
 import { AmbulanceModel } from '../models/Ambulance.js';
 import { AmbulanceProviderModel } from '../models/AmbulanceProvider.js';
 import { HospitalModel } from '../models/Hospital.js';
 import { UserModel } from '../models/User.js';
+import { resolveAdminPermissions } from '../constants/adminRbac.js';
+import {
+  authenticateHospitalStaffAccess,
+  getHospitalStaffIdentity,
+  refreshHospitalStaffAuthentication,
+  revokeHospitalStaffSession,
+} from './hospitalStaffAuthService.js';
 import { env } from '../config/env.js';
 import { AppError } from '../utils/AppError.js';
 import { verifySocialCredential, type VerifiedSocialIdentity } from '../providers/socialIdentity.js';
-import { defaultMailSender, sendPasswordResetEmail, type MailSender } from './mailer.js';
+import { defaultMailSender, sendPasswordResetOtpEmail, type MailSender } from './mailer.js';
 import {
   generateBase32Secret,
   verifyTotpCode,
@@ -23,12 +31,10 @@ import type { AuthenticatedIdentity, SocialProvider, JwtClaims } from '../types/
 import type { AccountStatus, Role, VerificationStatus } from '../types/roles.js';
 import type {
   AmbulanceDriverRegistrationInput,
-  AmbulanceProviderRegistrationInput,
   HospitalRegistrationInput,
   LoginInput,
   UserRegistrationInput,
   DriverProfileInput,
-  ProviderProfileInput,
   UserProfileUpdateInput,
   AdminMfaDisableInput,
 } from '../schemas/auth.js';
@@ -115,16 +121,6 @@ const findHospitalAccountByEmail = async (email: string): Promise<AccountWithPas
     hospitalType: a.hospitalType,
   }) : null;
 };
-const findProviderAccountByEmail = async (email: string): Promise<AccountWithPassword|null> => {
-  const a = await AmbulanceProviderModel.findOne({email}).select('+passwordHash').exec();
-  return a ? accountFrom(a._id.toString(), a.email, a.name, 'AMBULANCE_PROVIDER', a.accountStatus, a.passwordHash, {
-    phone: a.phone,
-    verificationStatus: a.verificationStatus,
-    profileCompletionStatus: a.profileCompletionStatus,
-    registrationNumber: a.registrationNumber,
-    serviceType: a.serviceType,
-  }) : null;
-};
 const findDriverAccountByEmail = async (email: string): Promise<AccountWithPassword|null> => {
   const a = await AmbulanceDriverModel.findOne({email}).select('+passwordHash').exec();
   if (!a) return null;
@@ -152,7 +148,7 @@ const findDriverAccountByEmail = async (email: string): Promise<AccountWithPassw
 };
 const findAccountByEmail = async (email: string) => {
   const n = normalizeEmail(email);
-  for (const finder of [findUserAccountByEmail,findHospitalAccountByEmail,findProviderAccountByEmail,findDriverAccountByEmail]) {
+  for (const finder of [findUserAccountByEmail,findHospitalAccountByEmail,findDriverAccountByEmail]) {
     const a = await finder(n); if (a) return a;
   }
   return null;
@@ -171,16 +167,6 @@ const findByIdentity = async (identity: AuthenticatedIdentity): Promise<AccountW
         verificationStatus: a.verificationStatus,
         registrationNumber: a.registrationNumber,
         hospitalType: a.hospitalType,
-      }) : null;
-    }
-    case 'AMBULANCE_PROVIDER': {
-      const a = await AmbulanceProviderModel.findById(identity.id).select('+passwordHash').exec();
-      return a ? accountFrom(a._id.toString(), a.email, a.name, 'AMBULANCE_PROVIDER', a.accountStatus, a.passwordHash, {
-        phone: a.phone,
-        verificationStatus: a.verificationStatus,
-        profileCompletionStatus: a.profileCompletionStatus,
-        registrationNumber: a.registrationNumber,
-        serviceType: a.serviceType,
       }) : null;
     }
     case 'AMBULANCE_DRIVER': {
@@ -218,9 +204,14 @@ export const assertLoginAllowed = (status: AccountStatus) => {
   if (status !== 'ACTIVE') throw new AppError('UNAUTHORIZED','Account is not active',401);
 };
 
-const signAccessToken = (identity: AuthenticatedIdentity) => jwt.sign({
+export interface AuthRequestMetadata {
+  ip?: string;
+  userAgent?: string;
+}
+
+const signAccessToken = (identity: AuthenticatedIdentity, sessionId: string) => jwt.sign({
   sub:identity.id,email:identity.email,name:identity.name,role:identity.role,accountStatus:identity.accountStatus,
-  verificationStatus:identity.verificationStatus,profileCompletionStatus:identity.profileCompletionStatus,licenseVerificationStatus:identity.licenseVerificationStatus,type:'access'
+  verificationStatus:identity.verificationStatus,profileCompletionStatus:identity.profileCompletionStatus,licenseVerificationStatus:identity.licenseVerificationStatus,type:'access',sid:sessionId
 },env.JWT_SECRET,{expiresIn:ACCESS_TOKEN_TTL_SECONDS});
 const signRefreshToken = (identity: AuthenticatedIdentity, tokenId: string) => jwt.sign({
   sub:identity.id,email:identity.email,name:identity.name,role:identity.role,accountStatus:identity.accountStatus,
@@ -235,7 +226,10 @@ const verifyToken = (token:string,secret:string,type:'access'|'refresh'):JwtClai
     return {
       sub:p.sub,email:p.email,name:typeof p.name==='string'?p.name:undefined,role:p.role as Role,accountStatus:p.accountStatus as AccountStatus,type,
       verificationStatus:p.verificationStatus,profileCompletionStatus:p.profileCompletionStatus,licenseVerificationStatus:p.licenseVerificationStatus,
+      ...(typeof p.staffMemberId==='string'?{staffMemberId:p.staffMemberId}:{}),
+      ...(typeof p.staffRole==='string'?{staffRole:p.staffRole}:{}),
       ...(typeof p.jti==='string'?{jti:p.jti}:{}),
+      ...(typeof p.sid==='string'?{sid:p.sid}:{}),
     };
   } catch(error:unknown) {
     if(error instanceof jwt.TokenExpiredError) throw new AppError('TOKEN_EXPIRED','Authentication token has expired',401);
@@ -243,9 +237,18 @@ const verifyToken = (token:string,secret:string,type:'access'|'refresh'):JwtClai
   }
 };
 
-const createAuthResult = async (account:AccountWithPassword):Promise<AuthResult> => {
-  const user=publicIdentity(account); const tokenId=randomUUID(); const accessToken=signAccessToken(user); const refreshToken=signRefreshToken(user,tokenId);
-  await AuthSessionModel.create({accountId:user.id,role:user.role,tokenId,tokenHash:hashToken(refreshToken),expiresAt:new Date(Date.now()+REFRESH_TOKEN_TTL_SECONDS*1000)});
+const createAuthResult = async (account:AccountWithPassword, metadata?: AuthRequestMetadata):Promise<AuthResult> => {
+  const user=publicIdentity(account); const tokenId=randomUUID(); const accessToken=signAccessToken(user,tokenId); const refreshToken=signRefreshToken(user,tokenId);
+  await AuthSessionModel.create({
+    accountId:user.id,
+    role:user.role,
+    tokenId,
+    tokenHash:hashToken(refreshToken),
+    ipAddress:metadata?.ip,
+    userAgent:metadata?.userAgent,
+    lastActiveAt:new Date(),
+    expiresAt:new Date(Date.now()+REFRESH_TOKEN_TTL_SECONDS*1000),
+  });
   return {user,accessToken,refreshToken};
 };
 
@@ -275,26 +278,12 @@ export const registerHospital=async(input:HospitalRegistrationInput)=>{
     hospitalType: a.hospitalType,
   }));
 };
-export const registerAmbulanceProvider=async(input:AmbulanceProviderRegistrationInput)=>{
-  await ensureUniqueContact(input.email,input.phone); await ensureUniqueRegistrationNumber(input.registrationNumber); const passwordHash=await bcrypt.hash(input.password,BCRYPT_ROUNDS);
-  const a=await AmbulanceProviderModel.create({...input,email:normalizeEmail(input.email),passwordHash,verificationStatus:'PENDING',accountStatus:'PENDING',profileCompletionStatus:'COMPLETE',authProvider:'LOCAL'});
-  return publicIdentity(accountFrom(a._id.toString(), a.email, a.name, 'AMBULANCE_PROVIDER', 'PENDING', undefined, {
-    phone: a.phone,
-    verificationStatus: 'PENDING',
-    profileCompletionStatus: 'COMPLETE',
-    registrationNumber: a.registrationNumber,
-    serviceType: a.serviceType,
-  }));
-};
 export const registerAmbulanceDriver=async(input:AmbulanceDriverRegistrationInput)=>{
   await ensureUniqueContact(input.email,input.phone); await ensureUniqueLicenseNumber(input.licenseNumber);
-  if(!await AmbulanceProviderModel.exists({_id:input.providerId})) throw new AppError('PROVIDER_NOT_FOUND','Ambulance provider was not found',404);
-  const provider = await AmbulanceProviderModel.findOne({_id:input.providerId,accountStatus:'ACTIVE',verificationStatus:'VERIFIED'}).lean().exec();
-  if(!provider) throw new AppError('PROVIDER_NOT_OPERATIONAL','Driver cannot be registered against an inactive or unverified provider',409);
   let assignedAmbulanceVehicleNumber: string | undefined;
   if (input.assignedAmbulanceId) {
-    const ambulance = await AmbulanceModel.findOne({ _id: input.assignedAmbulanceId, providerId: input.providerId }).lean().exec();
-    if (!ambulance) throw new AppError('AMBULANCE_NOT_FOUND', 'Assigned ambulance does not exist or does not belong to the selected provider', 404);
+    const ambulance = await AmbulanceModel.findById(input.assignedAmbulanceId).lean().exec();
+    if (!ambulance) throw new AppError('AMBULANCE_NOT_FOUND', 'Assigned ambulance does not exist', 404);
     assignedAmbulanceVehicleNumber = ambulance.vehicleNumber || ambulance.registrationNumber;
   }
   const passwordHash=await bcrypt.hash(input.password,BCRYPT_ROUNDS);
@@ -308,7 +297,6 @@ export const registerAmbulanceDriver=async(input:AmbulanceDriverRegistrationInpu
     city: input.city,
     state: input.state,
     country: input.country,
-    providerId: input.providerId,
     assignedAmbulanceId: input.assignedAmbulanceId,
     licenseVerificationStatus: 'PENDING',
     accountStatus: 'PENDING',
@@ -320,8 +308,6 @@ export const registerAmbulanceDriver=async(input:AmbulanceDriverRegistrationInpu
     profileCompletionStatus: 'COMPLETE',
     licenseVerificationStatus: 'PENDING',
     licenseNumber: a.licenseNumber,
-    providerId: a.providerId.toString(),
-    providerName: provider.name,
     assignedAmbulanceId: a.assignedAmbulanceId?.toString(),
     assignedAmbulanceVehicleNumber,
   }));
@@ -333,9 +319,8 @@ export const login=async(input:LoginInput)=>{
   const a = input.roleHint ? await ({
     USER: findUserAccountByEmail,
     HOSPITAL: findHospitalAccountByEmail,
-    AMBULANCE_PROVIDER: findProviderAccountByEmail,
     AMBULANCE_DRIVER: findDriverAccountByEmail,
-  }[input.roleHint])(normalizeEmail(input.email)) : await findAccountByEmail(input.email);
+  }[input.roleHint as 'USER' | 'HOSPITAL' | 'AMBULANCE_DRIVER'])?.(normalizeEmail(input.email)) : await findAccountByEmail(input.email);
   if(!a||!a.passwordHash)throw INVALID_CREDENTIALS;
   if(!(await bcrypt.compare(input.password,a.passwordHash)))throw INVALID_CREDENTIALS;
   assertLoginAllowed(a.accountStatus);
@@ -347,22 +332,67 @@ export const login=async(input:LoginInput)=>{
  *  2. mfaRequired=false, mfaSetupRequired=true  — MFA not yet enrolled;
  *     client receives a restricted mfaSetupToken (NOT access/refresh tokens)
  *     that may only call POST /auth/admin/mfa/setup and POST /auth/admin/mfa/confirm.
- *  3. mfaRequired=false, mfaSetupRequired=false  — (unreachable in production;
- *     present only for type-completeness.)
+ *  3. mfaRequired=false, mfaSetupRequired=false  — direct sign-in in development.
  */
 export type AdminLoginResult =
   | { mfaRequired: true; mfaToken: string; user: { email: string; name: string; role: 'ADMIN' } }
   | { mfaRequired: false; mfaSetupRequired: true; mfaSetupToken: string; user: { email: string; name: string; role: 'ADMIN' } }
   | (AuthResult & { mfaRequired: false; mfaSetupRequired: false });
 
-export const adminLogin = async (input: LoginInput): Promise<AdminLoginResult> => {
-  if (normalizeEmail(input.email) !== normalizeEmail(env.RESQ_ADMIN_EMAIL)) throw INVALID_CREDENTIALS;
-  const userDoc = await UserModel.findOne({ email: normalizeEmail(input.email) })
+export const adminLogin = async (input: LoginInput, metadata?: AuthRequestMetadata): Promise<AdminLoginResult> => {
+  const email = normalizeEmail(input.email);
+  const userDoc = await UserModel.findOne({ email, role: 'ADMIN' })
     .select('+passwordHash +mfaEnabled +mfaSecret')
     .exec();
   if (!userDoc || userDoc.role !== 'ADMIN' || !userDoc.passwordHash) throw INVALID_CREDENTIALS;
-  if (!(await bcrypt.compare(input.password, userDoc.passwordHash))) throw INVALID_CREDENTIALS;
+
+  if (userDoc.lockedUntil && userDoc.lockedUntil.getTime() > Date.now()) {
+    throw new AppError(
+      'ACCOUNT_LOCKED',
+      'Too many failed sign-in attempts. Please try again later or reset your password.',
+      423,
+    );
+  }
+
+  const passwordValid = await bcrypt.compare(input.password, userDoc.passwordHash);
+  if (!passwordValid) {
+    const nextAttempts = (userDoc.failedLoginAttempts ?? 0) + 1;
+    const lockUpdate =
+      nextAttempts >= 5
+        ? { failedLoginAttempts: nextAttempts, lockedUntil: new Date(Date.now() + 15 * 60 * 1000) }
+        : { failedLoginAttempts: nextAttempts };
+    await UserModel.updateOne({ _id: userDoc._id }, { $set: lockUpdate }).exec();
+    throw INVALID_CREDENTIALS;
+  }
+
   assertLoginAllowed(userDoc.accountStatus);
+  await UserModel.updateOne(
+    { _id: userDoc._id },
+    {
+      $set: {
+        failedLoginAttempts: 0,
+        lastLoginAt: new Date(),
+        ...(metadata?.ip ? { lastLoginIp: metadata.ip } : {}),
+      },
+      $unset: { lockedUntil: 1 },
+    },
+  ).exec();
+
+  const account = accountFrom(
+    userDoc._id.toString(),
+    userDoc.email,
+    userDoc.name,
+    'ADMIN',
+    userDoc.accountStatus,
+    userDoc.passwordHash,
+  );
+  if (env.NODE_ENV === 'development') {
+    return {
+      ...(await createAuthResult(account, metadata)),
+      mfaRequired: false,
+      mfaSetupRequired: false,
+    };
+  }
 
   if (userDoc.mfaEnabled) {
     // MFA enrolled — issue a short-lived challenge token; no session created yet.
@@ -394,7 +424,10 @@ export const adminLogin = async (input: LoginInput): Promise<AdminLoginResult> =
   };
 };
 
-export const verifyAdminMfaLogin = async (input: { mfaToken: string; code: string }): Promise<AuthResult> => {
+export const verifyAdminMfaLogin = async (
+  input: { mfaToken: string; code: string },
+  metadata?: AuthRequestMetadata,
+): Promise<AuthResult> => {
   let payload: jwt.JwtPayload;
   try {
     const verified = jwt.verify(input.mfaToken, env.JWT_SECRET);
@@ -454,7 +487,7 @@ export const verifyAdminMfaLogin = async (input: { mfaToken: string; code: strin
 
   assertLoginAllowed(admin.accountStatus);
   const account = accountFrom(admin._id.toString(), admin.email, admin.name, 'ADMIN', admin.accountStatus, admin.passwordHash);
-  return createAuthResult(account);
+  return createAuthResult(account, metadata);
 };
 
 export const setupAdminMfa = async (
@@ -555,46 +588,27 @@ export const getAdminMfaStatus = async (
   };
 };
 
-const createSocialAccount = async (identity: VerifiedSocialIdentity, role: 'USER' | 'AMBULANCE_PROVIDER'): Promise<AccountWithPassword> => {
+const createSocialAccount = async (identity: VerifiedSocialIdentity): Promise<AccountWithPassword> => {
   const normalized = normalizeEmail(identity.email);
-  if (role === 'USER') {
-    const a = await UserModel.create({
-      name: identity.name,
-      email: normalized,
-      authProvider: identity.provider,
-      providerSubject: identity.providerSubject,
-      role: 'USER',
-      accountStatus: 'ACTIVE',
-      emailVerified: true,
-      savedFacilityIds: [],
-    });
-    return accountFrom(a._id.toString(), a.email, a.name, 'USER', 'ACTIVE');
-  }
-  const registrationNumber = 'SOCIAL-' + randomUUID();
-  const a = await AmbulanceProviderModel.create({
+  const a = await UserModel.create({
     name: identity.name,
     email: normalized,
-    phone: '',
-    passwordHash: undefined,
     authProvider: identity.provider,
     providerSubject: identity.providerSubject,
-    registrationNumber,
-    serviceType: '',
-    profileCompletionStatus: 'INCOMPLETE',
-    verificationStatus: 'PENDING',
-    accountStatus: 'PENDING',
+    role: 'USER',
+    accountStatus: 'ACTIVE',
+    emailVerified: true,
+    savedFacilityIds: [],
   });
-  return accountFrom(a._id.toString(), a.email, a.name, 'AMBULANCE_PROVIDER', 'PENDING', undefined, {
-    verificationStatus: 'PENDING',
-    profileCompletionStatus: 'INCOMPLETE',
-  });
+  return accountFrom(a._id.toString(), a.email, a.name, 'USER', 'ACTIVE');
 };
 
 export const socialLogin = async (
   provider: SocialProvider,
   credential: string,
-  roleHint: 'USER' | 'AMBULANCE_PROVIDER' = 'USER',
+  _roleHint: 'USER' = 'USER',
 ) => {
+  void _roleHint;
   const verified = await verifySocialCredential(provider, credential);
   const normalizedEmail = normalizeEmail(verified.email);
 
@@ -646,7 +660,7 @@ export const socialLogin = async (
 
   // 4. New user onboarding via social sign-in
   try {
-    const account = await createSocialAccount({ ...verified, email: normalizedEmail }, roleHint);
+    const account = await createSocialAccount({ ...verified, email: normalizedEmail });
     await ExternalIdentityModel.create({
       provider,
       providerSubject: verified.providerSubject,
@@ -684,13 +698,6 @@ export const updateDriverProfile=async(identity:AuthenticatedIdentity,input:Driv
   a.fullName=input.fullName;a.phone=input.phone;a.licenseNumber=input.licenseNumber;a.address=input.address;a.city=input.city;a.state=input.state;a.country=input.country;a.registeredLatitude=input.registeredLatitude;a.registeredLongitude=input.registeredLongitude;a.profileCompletionStatus=driverFieldsComplete(input)?'COMPLETE':'INCOMPLETE';await a.save();
   return publicIdentity(accountFrom(a._id.toString(),a.email,a.fullName,'AMBULANCE_DRIVER',a.accountStatus,undefined,{profileCompletionStatus:a.profileCompletionStatus,licenseVerificationStatus:a.licenseVerificationStatus}));
 };
-export const updateProviderProfile=async(identity:AuthenticatedIdentity,input:ProviderProfileInput)=>{
-  if(identity.role!=='AMBULANCE_PROVIDER')throw new AppError('FORBIDDEN','Only providers can update provider profiles',403);const a=await AmbulanceProviderModel.findById(identity.id).exec();if(!a)throw new AppError('UNAUTHORIZED','Provider account was not found',401);
-  const duplicate=await AmbulanceProviderModel.findOne({registrationNumber:input.registrationNumber,_id:{$ne:a._id}}).exec();if(duplicate)throw new AppError('REGISTRATION_NUMBER_ALREADY_EXISTS','Registration number is already in use',409);
-  a.name=input.name;a.phone=input.phone;a.registrationNumber=input.registrationNumber;a.serviceType=input.serviceType;a.address=input.address;a.city=input.city;a.state=input.state;a.country=input.country;a.latitude=input.latitude;a.longitude=input.longitude;a.profileCompletionStatus='COMPLETE';await a.save();
-  return publicIdentity(accountFrom(a._id.toString(),a.email,a.name,'AMBULANCE_PROVIDER',a.accountStatus,undefined,{verificationStatus:a.verificationStatus,profileCompletionStatus:'COMPLETE'}));
-};
-
 export const getUserProfile=async(identity:AuthenticatedIdentity)=>{
   if(identity.role!=='USER')throw new AppError('FORBIDDEN','Only users can access the user profile',403);
   const user=await UserModel.findById(identity.id).select('-passwordHash').lean().exec();if(!user)throw new AppError('UNAUTHORIZED','User account was not found',401);
@@ -706,15 +713,65 @@ export const updateUserProfile=async(identity:AuthenticatedIdentity,input:UserPr
 };
 
 export const authenticateAccessToken=async(token:string)=>{
-  const c=verifyToken(token,env.JWT_SECRET,'access');const identity:AuthenticatedIdentity={id:c.sub,email:c.email,name:c.name??c.email,role:c.role,accountStatus:c.accountStatus,verificationStatus:c.verificationStatus,profileCompletionStatus:c.profileCompletionStatus,licenseVerificationStatus:c.licenseVerificationStatus};
+  const c=verifyToken(token,env.JWT_SECRET,'access');
+  if (c.staffMemberId) return authenticateHospitalStaffAccess(c);
+  if (c.role === 'ADMIN') {
+    if (!c.sid) throw new AppError('INVALID_TOKEN', 'Administrator session is invalid. Please sign in again.', 401);
+    const activeSession = await AuthSessionModel.exists({
+      tokenId: c.sid,
+      accountId: c.sub,
+      role: 'ADMIN',
+      revokedAt: { $exists: false },
+      expiresAt: { $gt: new Date() },
+    }).exec();
+    if (!activeSession) throw new AppError('SESSION_REVOKED', 'Administrator session has been revoked. Please sign in again.', 401);
+  }
+  const identity:AuthenticatedIdentity={id:c.sub,email:c.email,name:c.name??c.email,role:c.role,accountStatus:c.accountStatus,verificationStatus:c.verificationStatus,profileCompletionStatus:c.profileCompletionStatus,licenseVerificationStatus:c.licenseVerificationStatus};
   const account=await findByIdentity(identity);if(!account||account.email!==identity.email||account.role!==identity.role)throw new AppError('INVALID_TOKEN','Authentication token is invalid',401);assertLoginAllowed(account.accountStatus);return publicIdentity(account);
 };
 export const refreshAuthentication=async(refreshToken:string)=>{
-  const c=verifyToken(refreshToken,env.JWT_REFRESH_SECRET,'refresh');if(!c.jti)throw new AppError('INVALID_TOKEN','Refresh token is invalid',401);const s=await AuthSessionModel.findOne({tokenId:c.jti}).select('+tokenHash').exec();if(!s||s.tokenHash!==hashToken(refreshToken))throw new AppError('INVALID_TOKEN','Refresh token is invalid',401);
-  const account=await findByIdentity({id:c.sub,email:c.email,name:c.name??c.email,role:c.role,accountStatus:c.accountStatus});if(!account)throw new AppError('INVALID_TOKEN','Refresh token is invalid',401);assertLoginAllowed(account.accountStatus);await AuthSessionModel.deleteOne({_id:s._id}).exec();return createAuthResult(account);
+  const c=verifyToken(refreshToken,env.JWT_REFRESH_SECRET,'refresh');
+  if (c.staffMemberId) return refreshHospitalStaffAuthentication(refreshToken, c);
+  if(!c.jti)throw new AppError('INVALID_TOKEN','Refresh token is invalid',401);
+  const s=await AuthSessionModel.findOneAndDelete({
+    tokenId:c.jti,
+    accountId:c.sub,
+    role:c.role,
+    tokenHash:hashToken(refreshToken),
+    revokedAt:{ $exists:false },
+    expiresAt:{ $gt:new Date() },
+  }).exec();
+  if(!s)throw new AppError('INVALID_TOKEN','Refresh token is invalid',401);
+  const account=await findByIdentity({id:c.sub,email:c.email,name:c.name??c.email,role:c.role,accountStatus:c.accountStatus});if(!account)throw new AppError('INVALID_TOKEN','Refresh token is invalid',401);assertLoginAllowed(account.accountStatus);
+  return createAuthResult(account,{ip:s.ipAddress,userAgent:s.userAgent});
 };
-export const logout=async(refreshToken:string|undefined)=>{if(!refreshToken)return;try{const c=verifyToken(refreshToken,env.JWT_REFRESH_SECRET,'refresh');if(c.jti)await AuthSessionModel.deleteOne({tokenId:c.jti}).exec();}catch(error:unknown){void error;}};
-export const getCurrentUser=async(identity:AuthenticatedIdentity)=>{const a=await findByIdentity(identity);if(!a)throw new AppError('UNAUTHORIZED','Authenticated account was not found',401);return publicIdentity(a);};
+export const logout=async(refreshToken:string|undefined)=>{if(!refreshToken)return;try{const c=verifyToken(refreshToken,env.JWT_REFRESH_SECRET,'refresh');if(c.staffMemberId){await revokeHospitalStaffSession(c);return;}if(c.jti)await AuthSessionModel.deleteOne({tokenId:c.jti}).exec();}catch(error:unknown){void error;}};
+export const getCurrentUser = async (identity: AuthenticatedIdentity) => {
+  if (identity.staffMemberId) return getHospitalStaffIdentity(identity);
+  const a = await findByIdentity(identity);
+  if (!a) throw new AppError('UNAUTHORIZED', 'Authenticated account was not found', 401);
+  const base = publicIdentity(a);
+  if (identity.role === 'ADMIN') {
+    const adminDoc = await UserModel.findById(identity.id)
+      .select('adminProfile mfaEnabled lastLoginAt')
+      .lean()
+      .exec();
+    const adminRole = adminDoc?.adminProfile?.adminRole ?? 'SUPER_ADMIN';
+    const permissions = resolveAdminPermissions(adminRole, adminDoc?.adminProfile?.permissions ?? []);
+    return {
+      ...base,
+      mfaEnabled: Boolean(adminDoc?.mfaEnabled),
+      lastLoginAt: adminDoc?.lastLoginAt,
+      adminProfile: {
+        adminRole,
+        permissions,
+        assignedRegions: adminDoc?.adminProfile?.assignedRegions ?? [],
+        department: adminDoc?.adminProfile?.department,
+      },
+    };
+  }
+  return base;
+};
 
 export const getActiveProvidersForRegistration = async () => {
   const providers = await AmbulanceProviderModel.find({ accountStatus: 'ACTIVE', verificationStatus: 'VERIFIED' })
@@ -740,8 +797,32 @@ export const getActiveProvidersForRegistration = async () => {
 // - A successful reset invalidates all existing auth sessions.
 // -----------------------------------------------------------------------
 
-const RESET_TOKEN_TTL_MS = 30 * 60 * 1000; // 30 minutes
 const RESET_TOKEN_HASH_ROUNDS = 10;
+const OTP_EXPIRY_MS = 5 * 60 * 1000; // 5 minutes
+const OTP_MAX_ATTEMPTS = 3;
+const OTP_RESEND_COOLDOWN_MS = 60 * 1000; // 60 seconds
+const OTP_ACCOUNT_RATE_WINDOW_MS = 15 * 60 * 1000; // 15 minutes
+const OTP_ACCOUNT_RATE_MAX = 5;
+const OTP_IP_RATE_WINDOW_MS = 15 * 60 * 1000; // 15 minutes
+const OTP_IP_RATE_MAX = 15;
+const RESET_SESSION_TTL_MS = 10 * 60 * 1000; // 10 minutes
+
+const getOtpHmacKey = (): string => env.OTP_HASH_SECRET || env.JWT_SECRET;
+const hashOtp = (normalizedEmail: string, otp: string): string =>
+  createHmac('sha256', getOtpHmacKey()).update(`${normalizedEmail}:${otp}`).digest('hex');
+
+const hashesEqual = (aHex: string, bHex: string): boolean => {
+  if (aHex.length !== bHex.length) return false;
+  return timingSafeEqual(Buffer.from(aHex, 'hex'), Buffer.from(bHex, 'hex'));
+};
+
+const otpAccountBuckets = new Map<string, { timestamps: number[]; lastSentAt: number }>();
+const otpIpBuckets = new Map<string, number[]>();
+
+export const resetPasswordOtpRateLimits = (): void => {
+  otpAccountBuckets.clear();
+  otpIpBuckets.clear();
+};
 
 const findModelByEmail = async (email: string) => {
   const n = normalizeEmail(email);
@@ -756,28 +837,300 @@ const findModelByEmail = async (email: string) => {
   return null;
 };
 
-export const initiatePasswordReset = async (email: string, sendMail: MailSender = defaultMailSender): Promise<void> => {
-  // The caller must always render the same generic response, whether or not
-  // the account exists, to prevent user enumeration.
-  const found = await findModelByEmail(email);
-  if (!found) {
-    // Timing-safe: still do a fake hash operation so response time is consistent.
-    await bcrypt.hash('timing-safe-fake', RESET_TOKEN_HASH_ROUNDS);
-    return;
+const findAccountDocByIdAndRole = async (accountId: string, accountRole: string) => {
+  if (accountRole === 'USER' || accountRole === 'ADMIN') {
+    return UserModel.findById(accountId).exec();
   }
-  const { randomBytes } = await import('node:crypto');
-  const rawToken = randomBytes(32).toString('hex');
-  const tokenHash = hashToken(rawToken);
-  const expiresAt = new Date(Date.now() + RESET_TOKEN_TTL_MS);
-  // Store only the hashed token and expiry on the document.
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  const doc = found.doc as any;
-  doc.passwordResetTokenHash = tokenHash;
-  doc.passwordResetExpiresAt = expiresAt;
+  if (accountRole === 'HOSPITAL') {
+    return HospitalModel.findById(accountId).exec();
+  }
+  if (accountRole === 'AMBULANCE_PROVIDER') {
+    return AmbulanceProviderModel.findById(accountId).exec();
+  }
+  if (accountRole === 'AMBULANCE_DRIVER') {
+    return AmbulanceDriverModel.findById(accountId).exec();
+  }
+  return null;
+};
+
+export const initiatePasswordReset = async (
+  email: string,
+  sendMail: MailSender = defaultMailSender,
+  context?: { ip?: string },
+): Promise<{ cooldownSeconds: number }> => {
+  const normalizedEmail = normalizeEmail(email);
+  const nowMs = Date.now();
+  const now = new Date(nowMs);
+
+  // Per-IP rate limit
+  if (context?.ip) {
+    const ipRecent = (otpIpBuckets.get(context.ip) ?? []).filter((ts) => nowMs - ts < OTP_IP_RATE_WINDOW_MS);
+    if (ipRecent.length >= OTP_IP_RATE_MAX) {
+      otpIpBuckets.set(context.ip, ipRecent);
+      throw new AppError(
+        'RATE_LIMITED',
+        'Too many password reset requests from this network. Please try again later.',
+        429,
+      );
+    }
+    ipRecent.push(nowMs);
+    otpIpBuckets.set(context.ip, ipRecent);
+  }
+
+  // Per-account 60-second resend cooldown & per-account rate limit (checked before account lookup to prevent enumeration)
+  const existingBucket = otpAccountBuckets.get(normalizedEmail) ?? { timestamps: [], lastSentAt: 0 };
+  const elapsedSinceLast = nowMs - existingBucket.lastSentAt;
+  if (existingBucket.lastSentAt > 0 && elapsedSinceLast < OTP_RESEND_COOLDOWN_MS) {
+    const retryAfterSeconds = Math.max(1, Math.ceil((OTP_RESEND_COOLDOWN_MS - elapsedSinceLast) / 1000));
+    throw new AppError(
+      'OTP_COOLDOWN',
+      `Please wait ${retryAfterSeconds} seconds before requesting another verification code.`,
+      429,
+      { retryAfterSeconds },
+    );
+  }
+
+  const recentAccountRequests = existingBucket.timestamps.filter((ts) => nowMs - ts < OTP_ACCOUNT_RATE_WINDOW_MS);
+  if (recentAccountRequests.length >= OTP_ACCOUNT_RATE_MAX) {
+    otpAccountBuckets.set(normalizedEmail, {
+      timestamps: recentAccountRequests,
+      lastSentAt: existingBucket.lastSentAt,
+    });
+    throw new AppError(
+      'RATE_LIMITED',
+      'Too many password reset requests for this account. Please try again later.',
+      429,
+    );
+  }
+
+  const prevLastSentAt = existingBucket.lastSentAt;
+  recentAccountRequests.push(nowMs);
+  otpAccountBuckets.set(normalizedEmail, {
+    timestamps: recentAccountRequests,
+    lastSentAt: nowMs,
+  });
+
+  // Always return identical generic response whether account exists or not to prevent account enumeration.
+  const found = await findModelByEmail(normalizedEmail);
+  if (!found) {
+    hashOtp(normalizedEmail, '000000');
+    await bcrypt.hash('timing-safe-fake', RESET_TOKEN_HASH_ROUNDS);
+    return { cooldownSeconds: Math.ceil(OTP_RESEND_COOLDOWN_MS / 1000) };
+  }
+
+  // Invalidate any previously active OTPs for this email before issuing a new one.
+  await PasswordResetOtpModel.updateMany(
+    { email: normalizedEmail, usedAt: null, invalidatedAt: null },
+    { $set: { invalidatedAt: now } },
+  ).exec();
+
+  const otp = randomInt(100000, 1000000).toString();
+  const otpHash = hashOtp(normalizedEmail, otp);
+  const expiresAt = new Date(nowMs + OTP_EXPIRY_MS);
+  const accountId = (found.doc as unknown as { _id: { toString(): string } })._id.toString();
+
+  const otpRecord = await PasswordResetOtpModel.create({
+    email: normalizedEmail,
+    accountId,
+    accountRole: found.role,
+    otpHash,
+    expiresAt,
+    attempts: 0,
+    maxAttempts: OTP_MAX_ATTEMPTS,
+    requestIp: context?.ip ?? null,
+  });
+
+  try {
+    await sendPasswordResetOtpEmail(normalizedEmail, otp, 5, sendMail);
+  } catch (err) {
+    // Roll back active OTP and cooldown if email delivery failed, without exposing account existence.
+    otpRecord.invalidatedAt = new Date();
+    await otpRecord.save();
+    const rolledBack = recentAccountRequests.slice(0, -1);
+    otpAccountBuckets.set(normalizedEmail, {
+      timestamps: rolledBack,
+      lastSentAt: prevLastSentAt,
+    });
+    console.error('[auth] Password reset email delivery failed:', err instanceof Error ? err.message : 'unknown error');
+  }
+
+  return { cooldownSeconds: Math.ceil(OTP_RESEND_COOLDOWN_MS / 1000) };
+};
+
+export const verifyPasswordResetOtp = async (
+  email: string,
+  otp: string,
+): Promise<{ resetSessionToken: string; expiresInSeconds: number }> => {
+  const normalizedEmail = normalizeEmail(email);
+  const cleanOtp = otp.trim();
+  const now = new Date();
+
+  const record = await PasswordResetOtpModel.findOne({
+    email: normalizedEmail,
+    usedAt: null,
+    invalidatedAt: null,
+  })
+    .sort({ createdAt: -1 })
+    .exec();
+
+  if (!record) {
+    throw new AppError('INVALID_OR_EXPIRED_OTP', 'Invalid or expired verification code.', 400);
+  }
+
+  if (record.expiresAt.getTime() <= now.getTime()) {
+    record.invalidatedAt = now;
+    await record.save();
+    throw new AppError('OTP_EXPIRED', 'Verification code has expired. Please request a new code.', 400);
+  }
+
+  if (record.attempts >= record.maxAttempts) {
+    record.invalidatedAt = now;
+    await record.save();
+    throw new AppError(
+      'OTP_MAX_ATTEMPTS',
+      'Maximum verification attempts exceeded. Please request a new code.',
+      400,
+      { remainingAttempts: 0 },
+    );
+  }
+
+  const candidateHash = hashOtp(normalizedEmail, cleanOtp);
+  if (!hashesEqual(candidateHash, record.otpHash)) {
+    record.attempts += 1;
+    if (record.attempts >= record.maxAttempts) {
+      record.invalidatedAt = now;
+    }
+    await record.save();
+    const remainingAttempts = Math.max(0, record.maxAttempts - record.attempts);
+    if (remainingAttempts === 0) {
+      throw new AppError(
+        'OTP_MAX_ATTEMPTS',
+        'Maximum verification attempts exceeded. Please request a new code.',
+        400,
+        { remainingAttempts: 0 },
+      );
+    }
+    throw new AppError(
+      'INVALID_OTP',
+      `Invalid verification code. ${remainingAttempts} attempt${remainingAttempts === 1 ? '' : 's'} remaining.`,
+      400,
+      { remainingAttempts },
+    );
+  }
+
+  const resetSessionToken = randomBytes(32).toString('hex');
+  record.verifiedAt = now;
+  record.resetSessionHash = hashToken(resetSessionToken);
+  record.resetSessionExpiresAt = new Date(now.getTime() + RESET_SESSION_TTL_MS);
+  await record.save();
+
+  return {
+    resetSessionToken,
+    expiresInSeconds: Math.floor(RESET_SESSION_TTL_MS / 1000),
+  };
+};
+
+export const completePasswordResetWithOtp = async (input: {
+  email?: string;
+  otp?: string;
+  resetSessionToken?: string;
+  password: string;
+}): Promise<void> => {
+  const now = new Date();
+  let record = null;
+
+  if (input.resetSessionToken) {
+    const sessionHash = hashToken(input.resetSessionToken);
+    record = await PasswordResetOtpModel.findOne({
+      resetSessionHash: sessionHash,
+      usedAt: null,
+      invalidatedAt: null,
+      resetSessionExpiresAt: { $gt: now },
+    }).exec();
+    if (!record) {
+      throw new AppError(
+        'INVALID_RESET_TOKEN',
+        'Password reset session is invalid or has expired. Please request a new code.',
+        400,
+      );
+    }
+  } else if (input.email && input.otp) {
+    const normalizedEmail = normalizeEmail(input.email);
+    const cleanOtp = input.otp.trim();
+    record = await PasswordResetOtpModel.findOne({
+      email: normalizedEmail,
+      usedAt: null,
+      invalidatedAt: null,
+    })
+      .sort({ createdAt: -1 })
+      .exec();
+
+    if (!record) {
+      throw new AppError('INVALID_OR_EXPIRED_OTP', 'Invalid or expired verification code.', 400);
+    }
+    if (record.expiresAt.getTime() <= now.getTime()) {
+      record.invalidatedAt = now;
+      await record.save();
+      throw new AppError('OTP_EXPIRED', 'Verification code has expired. Please request a new code.', 400);
+    }
+    if (record.attempts >= record.maxAttempts) {
+      record.invalidatedAt = now;
+      await record.save();
+      throw new AppError(
+        'OTP_MAX_ATTEMPTS',
+        'Maximum verification attempts exceeded. Please request a new code.',
+        400,
+        { remainingAttempts: 0 },
+      );
+    }
+    if (!hashesEqual(hashOtp(normalizedEmail, cleanOtp), record.otpHash)) {
+      record.attempts += 1;
+      if (record.attempts >= record.maxAttempts) {
+        record.invalidatedAt = now;
+      }
+      await record.save();
+      const remainingAttempts = Math.max(0, record.maxAttempts - record.attempts);
+      if (remainingAttempts === 0) {
+        throw new AppError(
+          'OTP_MAX_ATTEMPTS',
+          'Maximum verification attempts exceeded. Please request a new code.',
+          400,
+          { remainingAttempts: 0 },
+        );
+      }
+      throw new AppError(
+        'INVALID_OTP',
+        `Invalid verification code. ${remainingAttempts} attempt${remainingAttempts === 1 ? '' : 's'} remaining.`,
+        400,
+        { remainingAttempts },
+      );
+    }
+  } else {
+    throw new AppError('INVALID_RESET_TOKEN', 'Verification code or reset session is required.', 400);
+  }
+
+  const doc = await findAccountDocByIdAndRole(record.accountId, record.accountRole);
+  if (!doc) {
+    throw new AppError('INVALID_RESET_TOKEN', 'Account no longer exists.', 400);
+  }
+
+  (doc as unknown as { passwordHash?: string }).passwordHash = await bcrypt.hash(input.password, BCRYPT_ROUNDS);
   await doc.save();
-  // Deliver the raw token exclusively through the mail channel.
-  const resetUrl = `${env.APP_BASE_URL.replace(/\/$/, '')}/reset-password?token=${rawToken}`;
-  await sendPasswordResetEmail(normalizeEmail(email), resetUrl, sendMail);
+
+  // Mark OTP as used and invalidate all other active OTPs for this email (prevents replay attacks).
+  record.usedAt = now;
+  record.invalidatedAt = now;
+  record.resetSessionHash = null;
+  record.resetSessionExpiresAt = null;
+  await record.save();
+
+  await PasswordResetOtpModel.updateMany(
+    { email: record.email, usedAt: null, invalidatedAt: null },
+    { $set: { invalidatedAt: now } },
+  ).exec();
+
+  // Revoke all existing sessions across all devices.
+  await AuthSessionModel.deleteMany({ accountId: record.accountId }).exec();
 };
 
 export const completePasswordReset = async (rawToken: string, newPassword: string): Promise<void> => {
@@ -801,8 +1154,6 @@ export const completePasswordReset = async (rawToken: string, newPassword: strin
   doc.passwordResetTokenHash = undefined;
   doc.passwordResetExpiresAt = undefined;
   await doc.save();
-  // Invalidate all existing sessions so that stolen credentials or tokens
-  // cannot be used after the password change.
   const docId = (doc as unknown as { _id?: { toString(): string } })._id?.toString();
   if (docId) {
     await AuthSessionModel.deleteMany({ accountId: docId }).exec();

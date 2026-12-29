@@ -13,6 +13,14 @@ export class EmergencyApiError extends Error {
   }
 }
 
+export const emergencyCancellationErrorMessage = (error: unknown): string => {
+  if (error instanceof EmergencyApiError && error.code === 'TRANSPORT_ALREADY_STARTED') {
+    return 'The ambulance is already on its way or transport has started, so this request cannot be canceled here. Contact the ambulance team or call 112 if you need urgent help.';
+  }
+  if (error instanceof EmergencyApiError) return error.message;
+  return 'We could not cancel the emergency request. Try again.';
+};
+
 const request = async <T>(path: string, init: RequestInit = {}): Promise<T> => {
   const response = await authenticatedFetch(API_BASE_URL + path, {
     ...init,
@@ -49,9 +57,18 @@ export interface EmergencyDiscoveryHospital {
   distanceType: 'DRIVING' | 'STRAIGHT_LINE';
   etaMinutes: number | null;
   estimatedTime: string | null;
+  isTestHospital?: boolean;
   emergencyAvailability: 'AVAILABLE' | 'LIMITED';
   verified: boolean;
   lastUpdated: string;
+}
+
+export interface EmergencyMessage {
+  id: string;
+  senderId: string;
+  senderRole: 'USER' | 'AMBULANCE_DRIVER';
+  body: string;
+  createdAt: string;
 }
 
 export const emergencyApi = {
@@ -72,6 +89,13 @@ export const emergencyApi = {
     );
   },
   get: (id: string) => request<EmergencyRequestView>('/emergencies/' + encodeURIComponent(id)),
+  listMessages: (id: string) =>
+    request<{ items: EmergencyMessage[] }>('/emergencies/' + encodeURIComponent(id) + '/messages'),
+  sendMessage: (id: string, body: string) =>
+    request<EmergencyMessage>('/emergencies/' + encodeURIComponent(id) + '/messages', {
+      method: 'POST',
+      body: JSON.stringify({ body }),
+    }),
   cancel: (id: string) =>
     request<EmergencyRequestView>('/emergencies/' + encodeURIComponent(id) + '/cancel', { method: 'POST', body: '{}' }),
 };

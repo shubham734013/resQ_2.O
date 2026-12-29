@@ -42,7 +42,7 @@ export const FacilityHeader = ({
         <button
           type="button"
           onClick={handleBack}
-          aria-label="Back to facilities list"
+          aria-label="Back to hospital list"
           className="inline-flex items-center gap-2 text-xs font-mono text-zinc-300 hover:text-white bg-white/[0.04] hover:bg-white/[0.08] border border-white/10 rounded-xl px-3.5 py-2 shadow-lg backdrop-blur-md transition-all cursor-pointer"
         >
           <ArrowLeft className="w-3.5 h-3.5 text-rose-400" aria-hidden="true" />
@@ -51,7 +51,7 @@ export const FacilityHeader = ({
 
         <button
           type="button"
-          aria-label="Share facility details"
+          aria-label="Share hospital details"
           onClick={handleShare}
           className="p-2 rounded-xl border border-white/10 bg-white/[0.04] hover:bg-white/[0.08] text-zinc-300 hover:text-white transition cursor-pointer"
         >
@@ -64,7 +64,7 @@ export const FacilityHeader = ({
         {facility.emergencyAvailable ? (
           <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-mono font-bold bg-rose-500/10 text-rose-300 border border-rose-500/20">
             <Flame className="w-3.5 h-3.5 text-rose-400 animate-pulse" />
-            24/7 Emergency Available
+            Emergency Available
           </span>
         ) : (
           <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-mono font-medium bg-amber-500/10 text-amber-300 border border-amber-500/20">
@@ -86,9 +86,6 @@ export const FacilityHeader = ({
           <h1 className="text-2xl sm:text-3xl font-light text-zinc-100 tracking-tight leading-tight">
             {facility.name}
           </h1>
-          <p className="text-xs sm:text-sm text-zinc-400 font-medium">
-            {facility.type}
-          </p>
         </div>
 
         {/* Distance & Travel Time Stat Card */}
@@ -99,7 +96,7 @@ export const FacilityHeader = ({
           </div>
           <span className="w-px h-3.5 bg-white/10" aria-hidden="true" />
           <div className="flex items-center gap-2 text-xs sm:text-sm font-mono text-zinc-400">
-            <Clock className="w-3.5 h-3.5 text-zinc-500" aria-hidden="true" />
+            <Clock className="w-3.5 h-3.5 text-zinc-400" aria-hidden="true" />
             <span>{facility.estimatedTime}</span>
           </div>
         </div>

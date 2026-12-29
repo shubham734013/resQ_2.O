@@ -4,6 +4,7 @@ import mongoose from 'mongoose';
 import bcrypt from 'bcrypt';
 import { connectTestDatabase } from '../config/testDatabase.js';
 import { UserModel } from '../models/User.js';
+import { AuthSessionModel } from '../models/AuthSession.js';
 import {
   adminLogin,
   verifyAdminMfaLogin,
@@ -11,6 +12,8 @@ import {
   confirmAdminMfaSetup,
   disableAdminMfa,
   getAdminMfaStatus,
+  authenticateAccessToken,
+  refreshAuthentication,
 } from '../services/authService.js';
 import { generateTotpCode } from '../utils/totp.js';
 import { env } from '../config/env.js';
@@ -18,9 +21,13 @@ import { env } from '../config/env.js';
 describe('Admin Two-Factor Authentication (TOTP MFA) Workflow', () => {
   const adminEmail = env.RESQ_ADMIN_EMAIL;
   const adminPassword = env.RESQ_ADMIN_PASSWORD;
+  const originalNodeEnv = env.NODE_ENV;
 
   before(async () => {
+    env.NODE_ENV = 'production';
     await connectTestDatabase();
+    const existing = await UserModel.findOne({ email: adminEmail.toLowerCase(), role: 'ADMIN' }).select('_id').lean().exec();
+    if (existing) await AuthSessionModel.deleteMany({ accountId: existing._id.toString() }).exec();
     // Ensure admin user exists with clean state
     await UserModel.deleteMany({ email: adminEmail.toLowerCase() }).exec();
     await UserModel.create({
@@ -36,8 +43,11 @@ describe('Admin Two-Factor Authentication (TOTP MFA) Workflow', () => {
   });
 
   after(async () => {
+    const existing = await UserModel.findOne({ email: adminEmail.toLowerCase(), role: 'ADMIN' }).select('_id').lean().exec();
+    if (existing) await AuthSessionModel.deleteMany({ accountId: existing._id.toString() }).exec();
     await UserModel.deleteMany({ email: adminEmail.toLowerCase() }).exec();
     await mongoose.disconnect();
+    env.NODE_ENV = originalNodeEnv;
   });
 
   it('admin login without MFA returns mfaSetupRequired=true and mfaSetupToken (no session tokens)', async () => {
@@ -49,6 +59,19 @@ describe('Admin Two-Factor Authentication (TOTP MFA) Workflow', () => {
       assert.ok(res.mfaSetupToken, 'Should receive mfaSetupToken');
       assert.equal('accessToken' in res, false, 'Must NOT receive accessToken before MFA enrollment');
       assert.equal(res.user.role, 'ADMIN');
+    }
+  });
+
+  it('allows password-only admin sign-in in development before enrollment', async () => {
+    env.NODE_ENV = 'development';
+    try {
+      const result = await adminLogin({ email: adminEmail, password: adminPassword });
+      assert.ok('accessToken' in result);
+      assert.ok('refreshToken' in result);
+      assert.equal(result.user.role, 'ADMIN');
+      assert.ok('mfaSetupRequired' in result && !result.mfaSetupRequired);
+    } finally {
+      env.NODE_ENV = 'production';
     }
   });
 
@@ -121,6 +144,57 @@ describe('Admin Two-Factor Authentication (TOTP MFA) Workflow', () => {
     });
     assert.equal(status.mfaEnabled, true);
     assert.equal(status.recoveryCodesRemaining, 8);
+  });
+
+  it('allows password-only admin sign-in in development for an already-enrolled admin', async () => {
+    env.NODE_ENV = 'development';
+    try {
+      const result = await adminLogin({ email: adminEmail, password: adminPassword });
+      assert.ok('accessToken' in result);
+      assert.ok('refreshToken' in result);
+      assert.equal(result.user.role, 'ADMIN');
+      assert.equal(result.mfaRequired, false);
+    } finally {
+      env.NODE_ENV = 'production';
+    }
+  });
+
+  it('revokes administrator access and refresh tokens with the session', async () => {
+    env.NODE_ENV = 'development';
+    try {
+      const result = await adminLogin(
+        { email: adminEmail, password: adminPassword },
+        { ip: '203.0.113.8', userAgent: 'Admin session test' },
+      );
+      assert.ok('accessToken' in result && 'refreshToken' in result);
+      const admin = await UserModel.findOne({ email: adminEmail.toLowerCase(), role: 'ADMIN' }).select('_id').lean().exec();
+      assert.ok(admin);
+      const session = await AuthSessionModel.findOne({ accountId: admin._id.toString(), role: 'ADMIN' }).sort({ createdAt: -1 }).exec();
+      assert.ok(session);
+      assert.equal(session.ipAddress, '203.0.113.8');
+      assert.equal(session.userAgent, 'Admin session test');
+      session.revokedAt = new Date();
+      await session.save();
+
+      await assert.rejects(() => authenticateAccessToken(result.accessToken), { code: 'SESSION_REVOKED' });
+      await assert.rejects(() => refreshAuthentication(result.refreshToken), { code: 'INVALID_TOKEN' });
+    } finally {
+      env.NODE_ENV = 'production';
+    }
+  });
+
+  it('allows each administrator refresh token to rotate only once', async () => {
+    env.NODE_ENV = 'development';
+    try {
+      const result = await adminLogin({ email: adminEmail, password: adminPassword });
+      assert.ok('accessToken' in result && 'refreshToken' in result);
+      const rotated = await refreshAuthentication(result.refreshToken);
+      assert.ok(rotated.accessToken);
+      await assert.rejects(() => refreshAuthentication(result.refreshToken), { code: 'INVALID_TOKEN' });
+      await assert.rejects(() => authenticateAccessToken(result.accessToken), { code: 'SESSION_REVOKED' });
+    } finally {
+      env.NODE_ENV = 'production';
+    }
   });
 
   it('requires MFA challenge token on login once enabled', async () => {

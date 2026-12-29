@@ -19,12 +19,14 @@ import {
   respondCareRequestController,
 } from '../controllers/hospitalCareRequestController.js';
 import { AppError } from '../utils/AppError.js';
+import { assertHospitalStaffRequest } from '../services/hospitalStaffPermissions.js';
 
 export const hospitalCareRequestRouter = Router();
 
 // Dispatcher for GET /api/v1/hospital-requests/:id based on role
 const getCareRequestByIdDispatcher = async (req: AuthenticatedRequest, res: Response): Promise<void> => {
   if (req.auth?.role === 'HOSPITAL') {
+    assertHospitalStaffRequest(req, req.auth);
     return getHospitalCareRequestByIdController(req, res);
   }
   if (req.auth?.role === 'USER') {

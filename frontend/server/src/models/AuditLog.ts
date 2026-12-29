@@ -11,9 +11,18 @@ export const AUDIT_ENTITY_TYPES = [
   'AMBULANCE_DRIVER',
   'EMERGENCY',
   'TRIP',
+  'DISPATCH_JOB',
+  'DRIVER_INCIDENT',
+  'SUPPORT_TICKET',
+  'APPOINTMENT',
   'HOSPITAL_PATIENT',
   'ORGANIZATION',
   'ORGANIZATION_MEMBERSHIP',
+  'PLATFORM_SETTINGS',
+  'FEATURE_FLAG',
+  'SERVICE_ZONE',
+  'ADMIN_ACCOUNT',
+  'NOTIFICATION_BROADCAST',
 ] as const;
 export type AuditEntityType = (typeof AUDIT_ENTITY_TYPES)[number];
 
@@ -26,6 +35,8 @@ export interface AuditLogDocument {
   previousState?: Record<string, unknown>;
   newState?: Record<string, unknown>;
   reason?: string;
+  correlationId?: string;
+  permissionUsed?: string;
   requestMetadata?: { ip?: string; userAgent?: string };
   createdAt: Date;
 }
@@ -39,6 +50,8 @@ const schema = new Schema<AuditLogDocument>({
   previousState: { type: Schema.Types.Mixed },
   newState: { type: Schema.Types.Mixed },
   reason: { type: String, trim: true },
+  correlationId: { type: String, trim: true, index: true },
+  permissionUsed: { type: String, trim: true },
   requestMetadata: { ip: String, userAgent: String },
   createdAt: { type: Date, default: Date.now, index: true },
 }, { versionKey: false });

@@ -1,4 +1,4 @@
-import type {AmbulanceRequest,Driver,Pagination,Trip} from '../types/ambulanceOperations';
+import type {AmbulanceRequest,Driver,DriverTripDetails,Pagination,Trip} from '../types/ambulanceOperations';
 import { API_BASE_URL as API_BASE, authenticatedFetch } from './apiConfig';
 export class AmbulanceDriverApiError extends Error{readonly status:number;readonly code:string;constructor(status:number,code:string,message:string){super(message);this.name='AmbulanceDriverApiError';this.status=status;this.code=code}}
 async function request<T>(path:string,init:RequestInit={}):Promise<T>{const response=await authenticatedFetch(`${API_BASE}${path}`,{...init,headers:{'Content-Type':'application/json',...(init.headers??{})}});const payload:unknown=await response.json().catch(()=>null);if(!response.ok){const error=payload&&typeof payload==='object'&&'error'in payload?(payload as {error?:{code?:string;message?:string}}).error:undefined;throw new AmbulanceDriverApiError(response.status,error?.code??'REQUEST_FAILED',error?.message??'The driver request failed.')}if(!payload||typeof payload!=='object'||!('data'in payload))throw new AmbulanceDriverApiError(response.status,'INVALID_RESPONSE','Invalid server response');return(payload as {data:T}).data}
@@ -18,6 +18,7 @@ export interface DriverDutyStatus {
   staleAfterMs: number;
   canStartDuty: boolean;
   canEndDuty: boolean;
+  hasActiveDispatchOffer?: boolean;
 }
 export interface DriverDutyLocationInput { latitude: number; longitude: number; accuracy: number; timestamp: number; }
 export interface DispatchOffer {
@@ -39,6 +40,12 @@ export interface DispatchOfferAcceptance {
   etaMinutes?: number;
   routeSource: 'DRIVING' | 'STRAIGHT_LINE_FALLBACK';
 }
+export interface DriverAlertSettings {
+  loudEmergencyAlerts: boolean;
+  gpsHighAccuracy: boolean;
+  autoSpeakTurnInstructions: boolean;
+  hapticFeedbackOnOffer: boolean;
+}
 export const ambulanceDriverApi={
 getProfile:()=>request<Driver>('/ambulance-driver/profile'),
 updateProfile:(body:unknown)=>request<Driver>('/ambulance-driver/profile',{method:'PATCH',body:JSON.stringify(body)}),
@@ -57,9 +64,24 @@ getRequest:(id:string)=>request<AmbulanceRequest>(`/ambulance-driver/requests/${
 acceptRequest:(id:string)=>request<Trip>(`/ambulance-driver/requests/${encodeURIComponent(id)}/accept`,{method:'POST'}),
 rejectRequest:(id:string)=>request<AmbulanceRequest>(`/ambulance-driver/requests/${encodeURIComponent(id)}/reject`,{method:'POST'}),
 getTrips:(p:Record<string,unknown>={})=>request<{items:Trip[];pagination:Pagination}>(`/ambulance-driver/trips${qs(p)}`),
-getTrip:(id:string)=>request<Trip>(`/ambulance-driver/trips/${encodeURIComponent(id)}`),
+getTrip:(id:string)=>request<DriverTripDetails>(`/ambulance-driver/trips/${encodeURIComponent(id)}`),
 arrivedPickup:(id:string)=>request<Trip>(`/ambulance-driver/trips/${encodeURIComponent(id)}/arrived-pickup`,{method:'POST'}),
-patientPickedUp:(id:string)=>request<Trip>(`/ambulance-driver/trips/${encodeURIComponent(id)}/patient-picked-up`,{method:'POST'}),
+patientPickedUp:(id:string,body?:{otp?:string;overrideReason?:string})=>request<Trip>(`/ambulance-driver/trips/${encodeURIComponent(id)}/patient-picked-up`,{method:'POST',body:body?JSON.stringify(body):undefined}),
 arrivedHospital:(id:string)=>request<Trip>(`/ambulance-driver/trips/${encodeURIComponent(id)}/arrived-hospital`,{method:'POST'}),
-completeTrip:(id:string)=>request<Trip>(`/ambulance-driver/trips/${encodeURIComponent(id)}/complete`,{method:'POST'}),
+completeTrip:(id:string,body?:{postTripTurnover?:boolean;idempotencyKey?:string})=>request<Trip>(`/ambulance-driver/trips/${encodeURIComponent(id)}/complete`,{method:'POST',body:body?JSON.stringify(body):undefined}),
+tripException:(id:string,body:{outcome:string;reason:string;diversionHospitalId?:string;idempotencyKey?:string})=>request<Trip>(`/ambulance-driver/trips/${encodeURIComponent(id)}/exception`,{method:'POST',body:JSON.stringify(body)}),
+toggleBreak:(body:{onBreak:boolean;reason?:string})=>request<{driverId:string;availabilityStatus:string;ambulanceStatus:string|null;updatedAt:string}>('/ambulance-driver/break',{method:'POST',body:JSON.stringify(body)}),
+updateReadiness:(body:{status:string;reason?:string})=>request<{driverId:string;ambulanceId:string;availabilityStatus:string;ambulanceStatus:string;reason:string|null;updatedAt:string}>('/ambulance-driver/readiness',{method:'POST',body:JSON.stringify(body)}),
+getShifts:()=>request<{activeShift:Record<string,unknown>|null;shifts:Array<Record<string,unknown>>;totalCompletedHours:number}>('/ambulance-driver/shifts'),
+getInspections:()=>request<{items:Array<Record<string,unknown>>}>('/ambulance-driver/inspections'),
+submitInspection:(body:{inspectionType:'PRE_DUTY'|'POST_TRIP'|'PERIODIC';items:Array<{key:string;label:string;passed:boolean;safetyCritical:boolean;notes?:string}>;fuelLevelPercent?:number;odometerKm?:number;issueSummary?:string;photoUrls?:string[]})=>request<Record<string,unknown>>('/ambulance-driver/inspections',{method:'POST',body:JSON.stringify(body)}),
+getIncidents:()=>request<{items:Array<Record<string,unknown>>}>('/ambulance-driver/incidents'),
+reportIncident:(body:{category:string;severity?:'HIGH'|'CRITICAL';description?:string;latitude?:number;longitude?:number;requestReassignment?:boolean})=>request<Record<string,unknown>>('/ambulance-driver/incidents',{method:'POST',body:JSON.stringify(body)}),
+getDocuments:()=>request<{license:{licenseNumber:string;verificationStatus:string;expiresAt:string|null};documents:Array<Record<string,unknown>>}>('/ambulance-driver/documents'),
+submitDocument:(body:{documentType:string;title:string;documentNumber:string;issuedAt?:string;expiresAt?:string;fileUrl?:string})=>request<Record<string,unknown>>('/ambulance-driver/documents',{method:'POST',body:JSON.stringify(body)}),
+getAmbulanceOverview:()=>request<{driverId?:string;ambulance:Record<string,unknown>|null;logs:Array<Record<string,unknown>>;inspections:Array<Record<string,unknown>>}>('/ambulance-driver/ambulance'),
+createAmbulanceLog:(body:{logType:string;title:string;details?:string;quantity?:number;unit?:string;costInr?:number;odometerKm?:number;fuelLevelPercent?:number;expiresAt?:string;severity?:'LOW'|'MEDIUM'|'HIGH'|'CRITICAL';resolved?:boolean})=>request<Record<string,unknown>>('/ambulance-driver/ambulance/logs',{method:'POST',body:JSON.stringify(body)}),
+getAnalytics:(days=30)=>request<{periodDays:number;completedTrips:number;totalTrips:number;dispatchAcknowledgmentRate:number;avgResponseTimeSeconds:number;avgPickupWaitSeconds:number;avgHandoverDurationSeconds:number|null;totalDutyHours:number;gpsReliabilityPercent:number;readinessCompliancePercent:number;reportedIncidents:number;availabilityHistory:Array<{status:string;changedAt:string;reason?:string}>}>(`/ambulance-driver/analytics?days=${days}`),
+getSettings:()=>request<DriverAlertSettings>('/ambulance-driver/settings'),
+updateSettings:(body:Partial<DriverAlertSettings>)=>request<DriverAlertSettings>('/ambulance-driver/settings',{method:'PATCH',body:JSON.stringify(body)}),
 };

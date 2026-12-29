@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { X, Calendar, Clock, AlertCircle, CheckCircle2, ShieldAlert, Building2 } from 'lucide-react';
 import type { Facility } from '../../types/facility';
 import { useAppointmentAvailability, useBookAppointment } from '../../hooks/useHospitalAppointments';
@@ -36,6 +36,20 @@ export const AppointmentBookingModal = ({
   const navigate = useNavigate();
   const bookMutation = useBookAppointment();
 
+  useEffect(() => {
+    if (!isOpen) return;
+
+    const previousBodyOverflow = document.body.style.overflow;
+    const previousDocumentOverflow = document.documentElement.style.overflow;
+    document.body.style.overflow = 'hidden';
+    document.documentElement.style.overflow = 'hidden';
+
+    return () => {
+      document.body.style.overflow = previousBodyOverflow;
+      document.documentElement.style.overflow = previousDocumentOverflow;
+    };
+  }, [isOpen]);
+
   const availableDepts = facility.departments && facility.departments.length > 0
     ? facility.departments
     : facility.capabilities && facility.capabilities.length > 0
@@ -65,11 +79,11 @@ export const AppointmentBookingModal = ({
     setErrorMessage(null);
 
     if (!selectedTime) {
-      setErrorMessage('Please select an available appointment time slot.');
+      setErrorMessage('Choose an open visit time.');
       return;
     }
     if (visitReason.trim().length < 3) {
-      setErrorMessage('Please enter the reason for your appointment (at least 3 characters).');
+      setErrorMessage('Tell us why you want the visit in at least 3 characters.');
       return;
     }
 
@@ -86,8 +100,8 @@ export const AppointmentBookingModal = ({
         onSuccess: (data) => {
           setConfirmedCode(data.appointmentCode);
         },
-        onError: (err) => {
-          setErrorMessage(err instanceof Error ? err.message : 'Failed to reserve appointment.');
+        onError: () => {
+          setErrorMessage('We could not hold this visit time. Choose another time and try again.');
           // Refresh slots in case the selected slot was taken
           refetchSlots();
         },
@@ -105,37 +119,37 @@ export const AppointmentBookingModal = ({
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/60 backdrop-blur-xs">
-      <div className="relative w-full max-w-lg bg-white rounded-2xl shadow-2xl border border-slate-200 overflow-hidden flex flex-col max-h-[90vh]">
+    <div className="fixed inset-0 z-50 flex items-center justify-center overflow-y-auto overscroll-contain p-4 bg-black/75 backdrop-blur-md">
+      <div className="relative my-auto flex max-h-[90dvh] min-h-0 w-full max-w-lg flex-col overflow-hidden rounded-2xl border border-white/10 bg-zinc-950 shadow-2xl">
         {/* Header */}
-        <div className="flex items-center justify-between px-6 py-4 border-b border-slate-100 bg-slate-50">
+        <div className="flex shrink-0 items-center justify-between border-b border-white/10 bg-zinc-900/90 px-5 py-4 sm:px-6">
           <div className="flex items-center gap-2.5">
-            <div className="w-9 h-9 rounded-xl bg-indigo-100 text-indigo-700 flex items-center justify-center">
-              <Calendar className="w-5 h-5" />
+            <div className="flex h-9 w-9 items-center justify-center rounded-xl border border-indigo-500/20 bg-indigo-500/10 text-indigo-300">
+              <Calendar className="h-5 w-5" />
             </div>
             <div>
-              <h2 className="text-base font-semibold text-slate-900">Book Hospital Appointment</h2>
-              <p className="text-xs text-slate-500 truncate max-w-xs">{facility.name}</p>
+              <h2 className="text-base font-semibold text-zinc-100">Book a hospital visit</h2>
+              <p className="max-w-xs truncate text-xs text-zinc-400">{facility.name}</p>
             </div>
           </div>
           <button
             onClick={handleReset}
-            className="p-1.5 rounded-lg text-slate-400 hover:text-slate-600 hover:bg-slate-200/50 transition-colors"
-            aria-label="Close modal"
+            className="rounded-lg p-1.5 text-zinc-400 transition-colors hover:bg-white/[0.06] hover:text-white"
+            aria-label="Close"
           >
-            <X className="w-5 h-5" />
+            <X className="h-5 w-5" />
           </button>
         </div>
 
         {/* Content */}
-        <div className="p-6 overflow-y-auto space-y-5">
+        <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain p-4 sm:p-6 space-y-5">
           {/* Emergency Safety Banner */}
-          <div className="p-3 bg-amber-50 border border-amber-200 rounded-xl flex items-start gap-3 text-xs text-amber-900">
-            <AlertCircle className="w-4 h-4 text-amber-600 shrink-0 mt-0.5" />
+          <div className="flex items-start gap-3 rounded-xl border border-amber-500/20 bg-amber-500/10 p-3 text-xs text-amber-200">
+            <AlertCircle className="mt-0.5 h-4 w-4 shrink-0 text-amber-300" />
             <div className="space-y-0.5">
-              <span className="font-semibold">Scheduled Appointment</span>
-              <p className="text-[11px] text-amber-800 leading-relaxed">
-                Appointments are reserved for routine consultations. In case of acute medical emergencies, tap Emergency SOS.
+              <span className="font-semibold">Regular visit</span>
+              <p className="text-[11px] leading-relaxed text-amber-200/80">
+                Use this for regular visits. For a serious emergency, call 112 now.
               </p>
             </div>
           </div>
@@ -143,36 +157,36 @@ export const AppointmentBookingModal = ({
           {confirmedCode ? (
             /* Confirmation Screen */
             <div className="text-center py-6 space-y-4">
-              <div className="w-14 h-14 bg-emerald-100 text-emerald-600 rounded-full flex items-center justify-center mx-auto">
-                <CheckCircle2 className="w-8 h-8" />
+              <div className="mx-auto flex h-14 w-14 items-center justify-center rounded-full border border-emerald-500/20 bg-emerald-500/10 text-emerald-300">
+                <CheckCircle2 className="h-8 w-8" />
               </div>
               <div className="space-y-1">
-                <h3 className="text-lg font-bold text-slate-900">Appointment Reserved!</h3>
-                <p className="text-xs text-slate-500">
-                  Your appointment slot has been reserved. Hospital staff will confirm your booking.
+                <h3 className="text-lg font-bold text-zinc-100">Visit time held</h3>
+                <p className="text-xs text-zinc-400">
+                  The hospital must confirm this time.
                 </p>
               </div>
 
-              <div className="bg-slate-50 border border-slate-200 rounded-xl p-4 max-w-sm mx-auto space-y-2 text-left">
+              <div className="mx-auto max-w-sm space-y-2 rounded-xl border border-white/10 bg-white/[0.03] p-4 text-left">
                 <div className="flex justify-between items-center text-xs">
-                  <span className="text-slate-500">Appointment Code:</span>
-                  <span className="font-mono font-bold text-slate-800">{confirmedCode}</span>
+                  <span className="text-zinc-400">Visit code:</span>
+                  <span className="font-mono font-bold text-zinc-100">{confirmedCode}</span>
                 </div>
                 <div className="flex justify-between items-center text-xs">
-                  <span className="text-slate-500">Hospital:</span>
-                  <span className="font-medium text-slate-800">{facility.name}</span>
+                  <span className="text-zinc-400">Hospital:</span>
+                  <span className="font-medium text-zinc-100">{facility.name}</span>
                 </div>
                 <div className="flex justify-between items-center text-xs">
-                  <span className="text-slate-500">Department:</span>
-                  <span className="font-medium text-slate-800">{department}</span>
+                  <span className="text-zinc-400">Department:</span>
+                  <span className="font-medium text-zinc-100">{department}</span>
                 </div>
                 <div className="flex justify-between items-center text-xs">
-                  <span className="text-slate-500">Date & Time:</span>
-                  <span className="font-bold text-indigo-700">{selectedDate} at {selectedTime}</span>
+                  <span className="text-zinc-400">Date and time:</span>
+                  <span className="font-bold text-indigo-300">{selectedDate} at {selectedTime}</span>
                 </div>
                 <div className="flex justify-between items-center text-xs">
-                  <span className="text-slate-500">Initial Status:</span>
-                  <span className="px-2 py-0.5 text-[10px] font-semibold bg-amber-100 text-amber-800 rounded-full">PENDING CONFIRMATION</span>
+                  <span className="text-zinc-400">Status:</span>
+                  <span className="rounded-full border border-amber-500/20 bg-amber-500/10 px-2 py-0.5 text-[10px] font-semibold text-amber-300">Waiting for the hospital</span>
                 </div>
               </div>
 
@@ -196,8 +210,8 @@ export const AppointmentBookingModal = ({
             /* Booking Form */
             <form onSubmit={handleBooking} className="space-y-4">
               {errorMessage && (
-                <div className="p-3 bg-rose-50 border border-rose-200 rounded-xl text-xs text-rose-800 flex items-center gap-2">
-                  <ShieldAlert className="w-4 h-4 text-rose-600 shrink-0" />
+                <div className="flex items-center gap-2 rounded-xl border border-rose-500/20 bg-rose-500/10 p-3 text-xs text-rose-300">
+                  <ShieldAlert className="h-4 w-4 shrink-0 text-rose-400" />
                   <span>{errorMessage}</span>
                 </div>
               )}
@@ -205,14 +219,15 @@ export const AppointmentBookingModal = ({
               {/* Department & Date Row */}
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                 <div className="space-y-1.5">
-                  <label className="text-xs font-semibold text-slate-700">Department</label>
+                  <label htmlFor="booking-department" className="text-xs font-semibold text-zinc-300">Department</label>
                   <select
+                    id="booking-department"
                     value={department}
                     onChange={(e) => {
                       setDepartment(e.target.value);
                       setSelectedTime(null);
                     }}
-                    className="w-full h-10 px-3 text-xs bg-white border border-slate-200 rounded-xl outline-none focus:border-indigo-500"
+                    className="h-10 w-full rounded-xl border border-white/10 bg-zinc-900 px-3 text-xs text-zinc-100 outline-none transition focus:border-indigo-400 focus:ring-2 focus:ring-indigo-500/15"
                   >
                     {availableDepts.map((d) => (
                       <option key={d} value={d}>
@@ -223,8 +238,9 @@ export const AppointmentBookingModal = ({
                 </div>
 
                 <div className="space-y-1.5">
-                  <label className="text-xs font-semibold text-slate-700">Appointment Date</label>
+                  <label htmlFor="booking-date" className="text-xs font-semibold text-zinc-300">Date</label>
                   <input
+                    id="booking-date"
                     type="date"
                     min={formatLocalDate(new Date())}
                     value={selectedDate}
@@ -232,7 +248,7 @@ export const AppointmentBookingModal = ({
                       setSelectedDate(e.target.value);
                       setSelectedTime(null);
                     }}
-                    className="w-full h-10 px-3 text-xs bg-white border border-slate-200 rounded-xl outline-none focus:border-indigo-500"
+                    className="h-10 w-full rounded-xl border border-white/10 bg-zinc-900 px-3 text-xs text-zinc-100 outline-none transition focus:border-indigo-400 focus:ring-2 focus:ring-indigo-500/15 [color-scheme:dark]"
                     required
                   />
                 </div>
@@ -241,23 +257,23 @@ export const AppointmentBookingModal = ({
               {/* Available Slots Section */}
               <div className="space-y-2">
                 <div className="flex items-center justify-between">
-                  <label className="text-xs font-semibold text-slate-700 flex items-center gap-1.5">
-                    <Clock className="w-3.5 h-3.5 text-slate-400" />
-                    <span>Available Time Slots</span>
+                  <label className="flex items-center gap-1.5 text-xs font-semibold text-zinc-300">
+                    <Clock className="h-3.5 w-3.5 text-zinc-400" />
+                    <span>Available times</span>
                   </label>
                   {isCheckingSlots && (
-                    <span className="text-[11px] text-slate-400 animate-pulse">Checking availability...</span>
+                    <span className="animate-pulse text-[11px] text-zinc-400">Checking times…</span>
                   )}
                 </div>
 
                 {availability?.isConfigured === false ? (
                   /* Not Configured State */
-                  <div className="p-4 bg-slate-50 border border-dashed border-slate-200 rounded-xl text-center space-y-2">
-                    <p className="text-xs text-slate-600">
-                      Appointment slots are not scheduled for <span className="font-semibold">{department}</span> at this facility.
+                  <div className="space-y-2 rounded-xl border border-dashed border-white/10 bg-white/[0.03] p-4 text-center">
+                    <p className="text-xs text-zinc-300">
+                      No visit times are set for <span className="font-semibold">{department}</span> here.
                     </p>
-                    <p className="text-[11px] text-slate-500">
-                      You can send a direct care request instead!
+                    <p className="text-[11px] text-zinc-400">
+                      You can ask this hospital for care instead.
                     </p>
                     {onSwitchToCareRequest && (
                       <Button
@@ -267,21 +283,21 @@ export const AppointmentBookingModal = ({
                         onClick={onSwitchToCareRequest}
                         icon={<Building2 className="w-3.5 h-3.5" />}
                       >
-                        Switch to Direct Care Request
+                        Ask the hospital for care
                       </Button>
                     )}
                   </div>
                 ) : availability?.isBlackout ? (
-                  <div className="p-3 bg-amber-50 border border-amber-200 rounded-xl text-xs text-amber-800">
-                    The clinic is closed on {selectedDate} (holiday/blackout date). Please select another date.
+                  <div className="rounded-xl border border-amber-500/20 bg-amber-500/10 p-3 text-xs text-amber-200">
+                    The clinic is closed on {selectedDate}. Please choose another date.
                   </div>
                 ) : availability?.isDayOff ? (
-                  <div className="p-3 bg-slate-100 rounded-xl text-xs text-slate-600">
-                    The {department} department does not operate on this day of the week. Please select another date.
+                  <div className="rounded-xl border border-white/10 bg-white/[0.03] p-3 text-xs text-zinc-300">
+                    The {department} department is closed this day. Please choose another date.
                   </div>
                 ) : availability?.slots && availability.slots.length > 0 ? (
                   /* Slot Selector Grid */
-                  <div className="grid grid-cols-3 sm:grid-cols-4 gap-2 max-h-48 overflow-y-auto p-1 border border-slate-100 rounded-xl">
+                  <div className="grid max-h-48 grid-cols-3 gap-2 overflow-y-auto overscroll-contain rounded-xl border border-white/10 p-1 sm:grid-cols-4">
                     {availability.slots.map((slot) => {
                       const isSelected = selectedTime === slot.startTime;
                       return (
@@ -292,14 +308,14 @@ export const AppointmentBookingModal = ({
                           onClick={() => setSelectedTime(slot.startTime)}
                           className={`p-2 rounded-lg text-xs font-medium border text-center transition-all ${
                             isSelected
-                              ? 'bg-indigo-600 text-white border-indigo-600 shadow-xs'
+                              ? 'bg-indigo-500 text-white border-indigo-400 shadow-xs'
                               : slot.isAvailable
-                              ? 'bg-white hover:bg-indigo-50 border-slate-200 text-slate-800'
-                              : 'bg-slate-100 border-slate-200 text-slate-400 cursor-not-allowed opacity-60'
+                              ? 'bg-white/[0.04] hover:bg-indigo-500/10 border-white/10 text-zinc-200'
+                              : 'bg-white/[0.02] border-white/[0.06] text-zinc-400 cursor-not-allowed opacity-60'
                           }`}
                         >
                           <div>{slot.startTime}</div>
-                          <div className={`text-[10px] mt-0.5 ${isSelected ? 'text-indigo-100' : slot.isAvailable ? 'text-slate-500' : 'text-slate-400'}`}>
+                          <div className={`mt-0.5 text-[10px] ${isSelected ? 'text-indigo-100' : slot.isAvailable ? 'text-zinc-400' : 'text-zinc-400'}`}>
                             {slot.isAvailable ? `${slot.availableCapacity} left` : 'Booked'}
                           </div>
                         </button>
@@ -307,38 +323,40 @@ export const AppointmentBookingModal = ({
                     })}
                   </div>
                 ) : (
-                  <div className="p-3 bg-slate-50 border border-slate-200 rounded-xl text-xs text-slate-500 text-center">
-                    No slots available for this date. Please select another date.
+                  <div className="rounded-xl border border-white/10 bg-white/[0.03] p-3 text-center text-xs text-zinc-400">
+                    No times are open on this date. Choose another date.
                   </div>
                 )}
               </div>
 
               {/* Reason for Visit */}
               <div className="space-y-1.5">
-                <label className="text-xs font-semibold text-slate-700">Reason for Visit</label>
+                <label htmlFor="booking-visit-reason" className="text-xs font-semibold text-zinc-300">Why are you going?</label>
                 <textarea
+                  id="booking-visit-reason"
                   value={visitReason}
                   onChange={(e) => setVisitReason(e.target.value)}
                   rows={2}
-                  placeholder="Reason for visit (e.g., routine cardiac checkup, prescription renewal)..."
-                  className="w-full p-3 text-sm bg-white border border-slate-200 rounded-xl outline-none focus:border-indigo-500 resize-none"
+                  placeholder="Tell us what you need, like a heart check or a new prescription…"
+                  className="w-full resize-none rounded-xl border border-white/10 bg-white/[0.03] p-3 text-sm text-zinc-100 outline-none transition placeholder:text-zinc-400 focus:border-indigo-400 focus:ring-2 focus:ring-indigo-500/15"
                   required
                 />
               </div>
 
               {/* Notes */}
               <div className="space-y-1.5">
-                <label className="text-xs font-semibold text-slate-700">Notes / Doctor Instructions (Optional)</label>
+                <label htmlFor="booking-notes" className="text-xs font-semibold text-zinc-300">Notes (optional)</label>
                 <input
+                  id="booking-notes"
                   type="text"
                   value={notes}
                   onChange={(e) => setNotes(e.target.value)}
-                  placeholder="Any accessibility requirements or doctor preferences..."
-                  className="w-full h-10 px-3 text-xs bg-white border border-slate-200 rounded-xl outline-none focus:border-indigo-500"
+                  placeholder="Share any needs or requests…"
+                  className="h-10 w-full rounded-xl border border-white/10 bg-white/[0.03] px-3 text-xs text-zinc-100 outline-none transition placeholder:text-zinc-400 focus:border-indigo-400 focus:ring-2 focus:ring-indigo-500/15"
                 />
               </div>
 
-              <div className="pt-2 flex justify-end gap-2 border-t border-slate-100">
+              <div className="flex justify-end gap-2 border-t border-white/10 pt-4">
                 <Button variant="secondary" size="md" onClick={onClose} type="button">
                   Cancel
                 </Button>
@@ -349,7 +367,7 @@ export const AppointmentBookingModal = ({
                   disabled={bookMutation.isPending || !selectedTime || !availability?.isConfigured}
                   icon={<Calendar className="w-4 h-4" />}
                 >
-                  {bookMutation.isPending ? 'Reserving Slot...' : 'Confirm Booking'}
+                  {bookMutation.isPending ? 'Saving your request…' : 'Ask for this time'}
                 </Button>
               </div>
             </form>

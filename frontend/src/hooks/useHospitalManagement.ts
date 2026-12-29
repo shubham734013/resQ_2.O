@@ -1,6 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { hospitalApi, type HospitalListParams } from '../services/hospitalApi';
-import type { HospitalEmergencyStatus } from '../types/hospitalManagement';
+import type { HospitalCoordinationNotificationPage, HospitalEmergencyStatus } from '../types/hospitalManagement';
 
 export const hospitalKeys = {
   all: ['hospital'] as const,
@@ -63,11 +63,71 @@ export const useHospitalCoordinationDetail = (id: string) => useQuery({
 });
 export const useAcknowledgeHospitalCoordinationNotification = () => {
   const client = useQueryClient();
+  const notificationsKey = [...hospitalKeys.all, 'coordination-notifications'] as const;
   return useMutation({
     mutationFn: hospitalApi.acknowledgeCoordinationNotification,
+    onMutate: async (id) => {
+      await client.cancelQueries({ queryKey: notificationsKey });
+      const previous = client.getQueriesData<HospitalCoordinationNotificationPage>({ queryKey: notificationsKey });
+
+      for (const [queryKey] of previous) {
+        const params = queryKey[2];
+        const unreadFilter = typeof params === 'object' && params !== null && 'state' in params && params.state === 'UNREAD';
+        client.setQueryData<HospitalCoordinationNotificationPage>(queryKey, (current) => {
+          if (!current) return current;
+          const item = current.items.find((notification) => notification.id === id);
+          if (!item || item.state !== 'UNREAD') return current;
+
+          const items = unreadFilter
+            ? current.items.filter((notification) => notification.id !== id)
+            : current.items.map((notification) => notification.id === id
+              ? { ...notification, state: 'ACKNOWLEDGED' as const, acknowledgedAt: new Date().toISOString() }
+              : notification);
+          const total = unreadFilter ? Math.max(0, current.pagination.total - 1) : current.pagination.total;
+
+          return {
+            ...current,
+            items,
+            unreadCount: Math.max(0, current.unreadCount - 1),
+            pagination: {
+              ...current.pagination,
+              total,
+              totalPages: total ? Math.ceil(total / current.pagination.limit) : 0,
+            },
+          };
+        });
+      }
+
+      return { previous };
+    },
+    onError: (_error, _id, context) => {
+      context?.previous.forEach(([queryKey, data]) => client.setQueryData(queryKey, data));
+    },
+    onSuccess: () => {
+      void client.invalidateQueries({ queryKey: notificationsKey });
+      void client.invalidateQueries({ queryKey: [...hospitalKeys.all, 'coordination-detail'] });
+      void client.invalidateQueries({ queryKey: hospitalKeys.patients({}) });
+      void client.invalidateQueries({ queryKey: hospitalKeys.emergencySummary() });
+    },
+  });
+};
+export const useCancelHospitalCoordinationNotificationAcknowledgement = () => {
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: hospitalApi.cancelCoordinationNotificationAcknowledgement,
+    onSuccess: () => {
+      void client.invalidateQueries({ queryKey: [...hospitalKeys.all, 'coordination-notifications'] });
+    },
+  });
+};
+export const useAcceptHospitalCoordinationNotification = () => {
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: hospitalApi.acceptCoordinationNotification,
     onSuccess: () => {
       void client.invalidateQueries({ queryKey: [...hospitalKeys.all, 'coordination-notifications'] });
       void client.invalidateQueries({ queryKey: [...hospitalKeys.all, 'coordination-detail'] });
+      void client.invalidateQueries({ queryKey: [...hospitalKeys.all, 'emergencies'] });
       void client.invalidateQueries({ queryKey: hospitalKeys.patients({}) });
       void client.invalidateQueries({ queryKey: hospitalKeys.emergencySummary() });
     },

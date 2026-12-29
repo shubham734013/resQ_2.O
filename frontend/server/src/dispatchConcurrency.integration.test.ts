@@ -16,7 +16,15 @@ process.env.JWT_REFRESH_SECRET ??= 'test-only-refresh-secret-that-is-long-enough
 process.env.RESQ_ADMIN_EMAIL ??= 'admin@example.test';
 process.env.RESQ_ADMIN_PASSWORD ??= 'test-only-password-long';
 
-const { acceptDispatchOffer, rejectDispatchOffer, processDispatchTick, retryDispatchJob, reserveAndOffer } = await import('./services/dispatchService.js');
+const {
+  acceptDispatchOffer,
+  getDispatchCandidateOptions,
+  manualAssignDispatchJob,
+  rejectDispatchOffer,
+  processDispatchTick,
+  retryDispatchJob,
+  reserveAndOffer,
+} = await import('./services/dispatchService.js');
 const { cancelUserEmergencyRequest } = await import('./services/emergencyService.js');
 type DispatchCandidate = import('./services/dispatchService.js').DispatchCandidate;
 
@@ -84,6 +92,45 @@ test('concurrent reservations and duplicate acceptances create one active trip',
       straightLineMeters: 100,
       route: { source: 'DRIVING', distanceMeters: 300, etaSeconds: 90 },
     };
+    await DispatchJobModel.updateOne({ _id: jobIds[0] }, {
+      $set: { status: 'PENDING' },
+      $unset: { leaseToken: 1, leaseUntil: 1 },
+    }).exec();
+    const options = await getDispatchCandidateOptions(String(jobIds[0]));
+    assert.equal(options.candidates.length, 1);
+    assert.equal(options.candidates[0]?.driverId, String(driverId));
+    assert.equal(options.candidates[0]?.ambulance.vehicleNumber, 'DTV-' + suffix);
+    assert.equal(options.candidates[0]?.routeSource, 'DRIVING');
+    assert.equal(typeof options.candidates[0]?.gpsAgeSeconds, 'number');
+
+    const assignmentReason = 'Dispatcher selected the closest eligible unit';
+    await manualAssignDispatchJob(String(new Types.ObjectId()), String(jobIds[0]), String(driverId), assignmentReason);
+    const manuallyAssignedJob = await DispatchJobModel.findById(jobIds[0]).lean().exec();
+    assert.equal(manuallyAssignedJob?.status, 'OFFERED');
+    assert.ok(manuallyAssignedJob?.events.some((event) => event.event === 'MANUAL_ASSIGNMENT_STARTED' && event.reason === assignmentReason));
+    await rejectDispatchOffer(String(driverId), String(jobIds[0]));
+    await DispatchJobModel.updateOne({ _id: jobIds[0], status: 'PENDING' }, {
+      $set: {
+        status: 'SEARCHING',
+        generation: 1,
+        attempts: [],
+        events: [],
+        leaseToken: 'test-lease-0',
+        leaseUntil: new Date(Date.now() + 30000),
+      },
+      $unset: {
+        currentAttemptId: 1,
+        currentProviderId: 1,
+        currentAmbulanceId: 1,
+        currentDriverId: 1,
+        deadlineAt: 1,
+        nextAttemptAt: 1,
+        exhaustedAt: 1,
+        escalatedAt: 1,
+        escalationReason: 1,
+      },
+    }).exec();
+
     const jobs: Array<Parameters<typeof reserveAndOffer>[0]> = await Promise.all(jobIds.map(async (jobId) => {
       const job = await DispatchJobModel.findById(jobId).lean().exec();
       assert.ok(job);

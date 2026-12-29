@@ -1,5 +1,4 @@
 import { Component, type ErrorInfo, type ReactNode } from 'react';
-import { AlertOctagon, Home, RefreshCw } from 'lucide-react';
 import { Button } from './Button';
 
 export interface ErrorBoundaryProps {
@@ -43,10 +42,10 @@ export class ErrorBoundary extends Component<ErrorBoundaryProps, ErrorBoundarySt
 
   render(): ReactNode {
     if (this.state.hasError) {
-      const title = this.props.fallbackTitle ?? 'An unexpected error occurred';
+      const title = this.props.fallbackTitle ?? 'Something went wrong';
       const description =
         this.props.fallbackDescription ??
-        'A rendering error prevented this page from displaying properly. You can try recovering or return to the main dashboard.';
+        'This page did not load. Try again or go back to the home page.';
 
       return (
         <div
@@ -55,7 +54,11 @@ export class ErrorBoundary extends Component<ErrorBoundaryProps, ErrorBoundarySt
         >
           <div className="w-full max-w-md bg-white border border-rose-200/90 rounded-2xl p-6 sm:p-8 shadow-lg space-y-4">
             <div className="w-12 h-12 rounded-full bg-rose-50 border border-rose-200 text-rose-600 flex items-center justify-center mx-auto">
-              <AlertOctagon className="w-6 h-6" />
+              <svg className="w-6 h-6" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true">
+                <polygon points="7.86 2 16.14 2 22 7.86 22 16.14 16.14 22 7.86 22 2 16.14 2 7.86 7.86 2" />
+                <line x1="12" y1="8" x2="12" y2="12" />
+                <line x1="12" y1="16" x2="12.01" y2="16" />
+              </svg>
             </div>
 
             <div className="space-y-1.5">
@@ -65,7 +68,7 @@ export class ErrorBoundary extends Component<ErrorBoundaryProps, ErrorBoundarySt
 
             {this.state.error?.message && (
               <div className="p-3 bg-slate-50 border border-slate-200 rounded-lg text-left text-[11px] font-mono text-slate-700 overflow-x-auto max-h-28">
-                {this.state.error.message}
+                Something went wrong while loading this page.
               </div>
             )}
 
@@ -73,7 +76,6 @@ export class ErrorBoundary extends Component<ErrorBoundaryProps, ErrorBoundarySt
               <Button
                 variant="primary"
                 size="sm"
-                icon={<RefreshCw className="w-3.5 h-3.5" />}
                 onClick={this.handleReset}
                 className="w-full sm:w-auto"
               >
@@ -82,7 +84,6 @@ export class ErrorBoundary extends Component<ErrorBoundaryProps, ErrorBoundarySt
               <Button
                 variant="outline"
                 size="sm"
-                icon={<RefreshCw className="w-3.5 h-3.5" />}
                 onClick={this.handleReload}
                 className="w-full sm:w-auto"
               >
@@ -91,7 +92,6 @@ export class ErrorBoundary extends Component<ErrorBoundaryProps, ErrorBoundarySt
               <Button
                 variant="secondary"
                 size="sm"
-                icon={<Home className="w-3.5 h-3.5" />}
                 onClick={this.handleGoHome}
                 className="w-full sm:w-auto"
               >

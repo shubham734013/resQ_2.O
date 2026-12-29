@@ -1,3 +1,4 @@
+import type { GoogleMapStyleItem } from '../components/map/darkMapStyle';
 import type { UserLocation } from './facility';
 import type { MapCoordinate } from './maps';
 
@@ -29,7 +30,7 @@ export interface RouteOptionItem {
   viaRoute: string;
   isRecommended: boolean;
   polylinePoints: RouteCoordinate[];
-  googlePath?: MapCoordinate[];
+  mapPath?: MapCoordinate[];
   instructions: NavigationInstruction[];
 }
 
@@ -61,6 +62,7 @@ export interface MapMarker {
 export interface MapViewProps {
   center?: { latitude: number; longitude: number };
   zoom?: number;
+  mapLayer?: 'street' | 'satellite';
   userLocation?: UserLocation;
   destination?: { latitude: number; longitude: number; name: string; address?: string; isEmergency?: boolean };
   markers?: MapMarker[];
@@ -68,11 +70,16 @@ export interface MapViewProps {
   alternativeRoutes?: RouteOptionItem[];
   onSelectRoute?: (routeId: string) => void;
   interactive?: boolean;
+  showZoomControls?: boolean;
+  scrollWheelZoom?: boolean;
   isNavigating?: boolean;
   currentStepIndex?: number;
   onRecenter?: () => void;
   recenterTrigger?: number;
+  onMapClick?: (location: { latitude: number; longitude: number }) => void;
+  onMapDragEnd?: (location: { latitude: number; longitude: number }) => void;
+  autoFitBounds?: boolean;
   className?: string;
-  styles?: any[];
+  styles?: GoogleMapStyleItem[];
   options?: Record<string, unknown>;
 }

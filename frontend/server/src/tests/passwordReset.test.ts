@@ -1,4 +1,4 @@
-import { describe, it, before, after } from 'node:test';
+import { describe, it, before, after, beforeEach } from 'node:test';
 import assert from 'node:assert/strict';
 import type { Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
@@ -7,35 +7,47 @@ import { connectTestDatabase } from '../config/testDatabase.js';
 import { app } from '../app.js';
 import { UserModel } from '../models/User.js';
 import { AuthSessionModel } from '../models/AuthSession.js';
-import { initiatePasswordReset, completePasswordReset } from '../services/authService.js';
+import { PasswordResetOtpModel } from '../models/PasswordResetOtp.js';
+import {
+  initiatePasswordReset,
+  verifyPasswordResetOtp,
+  completePasswordResetWithOtp,
+  login,
+  resetPasswordOtpRateLimits,
+} from '../services/authService.js';
+import { AppError } from '../utils/AppError.js';
 import type { MailMessage } from '../services/mailer.js';
 
 const TEST_PASSWORD = 'Original-Password-123';
 const NEW_PASSWORD = 'Replacement-Password-456';
 
+let phoneCounter = 10000000;
 const createUser = async (email: string) => {
   const bcrypt = (await import('bcrypt')).default;
+  phoneCounter += 1;
   return UserModel.create({
     name: 'Reset Test User',
     email,
-    phone: `97${Date.now().toString().slice(-8)}`,
+    phone: `97${phoneCounter}`,
     passwordHash: await bcrypt.hash(TEST_PASSWORD, 10),
     accountStatus: 'ACTIVE',
     role: 'USER',
   });
 };
 
-describe('Password reset security workflow', () => {
+describe('Password reset OTP security workflow', () => {
   const sentMail: MailMessage[] = [];
-  const captureMail = async (message: MailMessage) => { sentMail.push(message); };
+  const captureMail = async (message: MailMessage) => {
+    sentMail.push(message);
+  };
   const lastMail = (): MailMessage => {
     const message = sentMail[sentMail.length - 1];
     assert.ok(message, 'expected at least one sent email');
     return message;
   };
-  const extractToken = (message: MailMessage): string => {
-    const match = /[?&]token=([a-f0-9]{64})/.exec(message.text);
-    assert.ok(match?.[1], 'reset email must contain a one-time token link');
+  const extractOtp = (message: MailMessage): string => {
+    const match = /\b(\d{6})\b/.exec(message.text);
+    assert.ok(match?.[1], 'reset email must contain a 6-digit OTP');
     return match[1];
   };
 
@@ -43,145 +55,238 @@ describe('Password reset security workflow', () => {
     await connectTestDatabase();
   });
 
+  beforeEach(async () => {
+    sentMail.length = 0;
+    resetPasswordOtpRateLimits();
+    await PasswordResetOtpModel.deleteMany({}).exec();
+  });
+
   after(async () => {
     await mongoose.disconnect();
   });
 
-  it('delivers the raw token only via email and stores only its hash', async () => {
-    const email = `reset-${Date.now()}@test.com`;
+  it('generates a 6-digit OTP, delivers it only via email, and stores only its keyed HMAC hash', async () => {
+    const email = `otp-hash-${Date.now()}@test.com`;
     const user = await createUser(email);
-    sentMail.length = 0;
 
     const result = await initiatePasswordReset(email, captureMail);
 
-    assert.equal(result, undefined, 'service must not return the raw token');
-    assert.equal(sentMail.length, 1, 'exactly one reset email must be sent');
+    assert.equal(result.cooldownSeconds, 60);
+    assert.equal(sentMail.length, 1);
     assert.equal(lastMail().to, email);
-    const token = extractToken(lastMail());
 
-    const stored = await UserModel.findById(user._id).select('+passwordResetTokenHash +passwordResetExpiresAt').exec();
-    assert.ok(stored?.passwordResetTokenHash, 'token hash must be stored');
-    assert.notEqual(stored?.passwordResetTokenHash, token, 'raw token must never be stored');
-    assert.ok(stored?.passwordResetExpiresAt && stored.passwordResetExpiresAt.getTime() > Date.now());
+    const otp = extractOtp(lastMail());
+    assert.match(otp, /^\d{6}$/);
+
+    const record = await PasswordResetOtpModel.findOne({ email, accountId: user._id.toString() }).exec();
+    assert.ok(record, 'OTP record must be persisted');
+    assert.notEqual(record.otpHash, otp, 'raw OTP must never be stored in plaintext');
+    assert.equal(record.otpHash.length, 64, 'HMAC-SHA256 hex digest must be 64 characters');
+    assert.equal(record.attempts, 0);
+    assert.equal(record.maxAttempts, 3);
+    const ttlMs = record.expiresAt.getTime() - record.createdAt.getTime();
+    assert.ok(ttlMs >= 4.9 * 60 * 1000 && ttlMs <= 5.1 * 60 * 1000, 'OTP expiry must be 5 minutes');
   });
 
-  it('sends no email and stores nothing for unknown accounts', async () => {
-    sentMail.length = 0;
-    await initiatePasswordReset(`nobody-${Date.now()}@test.com`, captureMail);
-    assert.equal(sentMail.length, 0);
-  });
-
-  it('completes a reset, rejects the old password, and invalidates sessions', async () => {
-    const email = `reset-flow-${Date.now()}@test.com`;
+  it('completes a full password reset, hashes the new password, and revokes all active sessions', async () => {
+    const email = `otp-success-${Date.now()}@test.com`;
     const user = await createUser(email);
+
     await AuthSessionModel.create({
       accountId: user._id.toString(),
       role: 'USER',
-      tokenId: `test-session-${Date.now()}`,
-      tokenHash: 'x'.repeat(64),
-      expiresAt: new Date(Date.now() + 60_000),
+      tokenId: `session-token-${Date.now()}`,
+      tokenHash: 'session-hash-1',
+      expiresAt: new Date(Date.now() + 3600_000),
     });
-    sentMail.length = 0;
 
     await initiatePasswordReset(email, captureMail);
-    const token = extractToken(lastMail());
+    const otp = extractOtp(lastMail());
 
-    await completePasswordReset(token, NEW_PASSWORD);
+    const verified = await verifyPasswordResetOtp(email, otp);
+    assert.ok(verified.resetSessionToken.length >= 64);
 
-    const updated = await UserModel.findById(user._id).select('+passwordHash +passwordResetTokenHash').exec();
-    const bcrypt = (await import('bcrypt')).default;
-    assert.ok(await bcrypt.compare(NEW_PASSWORD, updated!.passwordHash!), 'new password must work');
-    assert.ok(!(await bcrypt.compare(TEST_PASSWORD, updated!.passwordHash!)), 'old password must fail');
-    assert.equal(updated!.passwordResetTokenHash, undefined, 'token must be single-use');
-
-    const sessions = await AuthSessionModel.countDocuments({ accountId: user._id.toString() });
-    assert.equal(sessions, 0, 'all sessions must be invalidated after password change');
-  });
-
-  it('rejects token replay', async () => {
-    const email = `reset-replay-${Date.now()}@test.com`;
-    await createUser(email);
-    sentMail.length = 0;
-    await initiatePasswordReset(email, captureMail);
-    const token = extractToken(lastMail());
-
-    await completePasswordReset(token, NEW_PASSWORD);
-    await assert.rejects(
-      () => completePasswordReset(token, 'Another-Password-789'),
-      /invalid or has expired/i,
-    );
-  });
-
-  it('rejects expired tokens', async () => {
-    const email = `reset-expired-${Date.now()}@test.com`;
-    const user = await createUser(email);
-    sentMail.length = 0;
-    await initiatePasswordReset(email, captureMail);
-    const token = extractToken(lastMail());
-
-    await UserModel.updateOne({ _id: user._id }, { $set: { passwordResetExpiresAt: new Date(Date.now() - 1000) } });
-    await assert.rejects(
-      () => completePasswordReset(token, NEW_PASSWORD),
-      /invalid or has expired/i,
-    );
-  });
-
-  it('rejects malformed tokens', async () => {
-    await assert.rejects(() => completePasswordReset('short', NEW_PASSWORD), /invalid or has expired/i);
-    await assert.rejects(() => completePasswordReset('', NEW_PASSWORD), /invalid or has expired/i);
-  });
-});
-
-describe('Password reset HTTP API', () => {
-  let server: Server;
-  let baseUrl: string;
-
-  const post = async (path: string, body: unknown) => {
-    const response = await fetch(`${baseUrl}${path}`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(body),
-    });
-    return { status: response.status, body: await response.json() as Record<string, unknown> };
-  };
-
-  before(async () => {
-    await connectTestDatabase();
-    server = app.listen(0);
-    await new Promise<void>((resolve) => server.once('listening', resolve));
-    baseUrl = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
-  });
-
-  after(async () => {
-    await new Promise<void>((resolve) => server.close(() => resolve()));
-    await mongoose.disconnect();
-  });
-
-  it('never returns the raw reset token and stays generic for unknown accounts', async () => {
-    const email = `reset-http-${Date.now()}@test.com`;
-    await createUser(email);
-
-    const known = await post('/api/v1/auth/forgot-password', { email });
-    const unknown = await post('/api/v1/auth/forgot-password', { email: `unknown-${Date.now()}@test.com` });
-
-    for (const res of [known, unknown]) {
-      assert.equal(res.status, 200);
-      const data = res.body.data as Record<string, unknown>;
-      assert.ok(typeof data.message === 'string');
-      assert.equal('resetToken' in data, false, 'API must never return the raw reset token');
-      assert.equal('expiresAt' in data, false);
-      assert.equal('token' in data, false);
-    }
-    assert.deepEqual(known.body, unknown.body, 'responses must be identical for known and unknown accounts');
-  });
-
-  it('rejects invalid reset tokens with a generic 400', async () => {
-    const res = await post('/api/v1/auth/reset-password', {
-      token: 'a'.repeat(64),
+    await completePasswordResetWithOtp({
+      resetSessionToken: verified.resetSessionToken,
       password: NEW_PASSWORD,
     });
-    assert.equal(res.status, 400);
-    const error = res.body.error as { code: string };
-    assert.equal(error.code, 'INVALID_RESET_TOKEN');
+
+    const remainingSessions = await AuthSessionModel.countDocuments({ accountId: user._id.toString() }).exec();
+    assert.equal(remainingSessions, 0, 'all existing sessions must be revoked after password reset');
+
+    await assert.rejects(
+      () => login({ email, password: TEST_PASSWORD }),
+      (err: unknown) => err instanceof AppError && err.code === 'INVALID_CREDENTIALS',
+    );
+
+    const loginRes = await login({ email, password: NEW_PASSWORD });
+    assert.equal(loginRes.user.email, email);
+  });
+
+  it('rejects incorrect OTPs and permanently invalidates the OTP after 3 failed attempts', async () => {
+    const email = `otp-attempts-${Date.now()}@test.com`;
+    await createUser(email);
+
+    await initiatePasswordReset(email, captureMail);
+    const realOtp = extractOtp(lastMail());
+    const wrongOtp = realOtp === '000000' ? '111111' : '000000';
+
+    // Attempt 1 (wrong)
+    await assert.rejects(
+      () => verifyPasswordResetOtp(email, wrongOtp),
+      (err: unknown) => err instanceof AppError && err.code === 'INVALID_OTP',
+    );
+    // Attempt 2 (wrong)
+    await assert.rejects(
+      () => verifyPasswordResetOtp(email, wrongOtp),
+      (err: unknown) => err instanceof AppError && err.code === 'INVALID_OTP',
+    );
+    // Attempt 3 (wrong -> locks out)
+    await assert.rejects(
+      () => verifyPasswordResetOtp(email, wrongOtp),
+      (err: unknown) => err instanceof AppError && err.code === 'OTP_MAX_ATTEMPTS',
+    );
+
+    // Attempt 4 with the REAL OTP must still fail because the OTP was invalidated
+    await assert.rejects(
+      () => verifyPasswordResetOtp(email, realOtp),
+      (err: unknown) => err instanceof AppError && err.code === 'INVALID_OR_EXPIRED_OTP',
+    );
+  });
+
+  it('rejects expired OTPs', async () => {
+    const email = `otp-expired-${Date.now()}@test.com`;
+    await createUser(email);
+
+    await initiatePasswordReset(email, captureMail);
+    const otp = extractOtp(lastMail());
+
+    await PasswordResetOtpModel.updateOne(
+      { email },
+      { $set: { expiresAt: new Date(Date.now() - 1000) } },
+    ).exec();
+
+    await assert.rejects(
+      () => verifyPasswordResetOtp(email, otp),
+      (err: unknown) => err instanceof AppError && err.code === 'OTP_EXPIRED',
+    );
+  });
+
+  it('prevents replay attacks after reset and invalidates previous OTPs when issuing a new one', async () => {
+    const email = `otp-replay-${Date.now()}@test.com`;
+    await createUser(email);
+
+    // Issue first OTP, then reset rate limits to simulate 60s passing and issue a second OTP
+    await initiatePasswordReset(email, captureMail);
+    const firstOtp = extractOtp(lastMail());
+
+    resetPasswordOtpRateLimits();
+    await initiatePasswordReset(email, captureMail);
+    const secondOtp = extractOtp(lastMail());
+
+    // First OTP must be invalidated
+    if (firstOtp !== secondOtp) {
+      await assert.rejects(
+        () => verifyPasswordResetOtp(email, firstOtp),
+        (err: unknown) => err instanceof AppError && (err.code === 'INVALID_OTP' || err.code === 'INVALID_OR_EXPIRED_OTP'),
+      );
+    }
+
+    // Complete reset with second OTP
+    const verified = await verifyPasswordResetOtp(email, secondOtp);
+    await completePasswordResetWithOtp({
+      resetSessionToken: verified.resetSessionToken,
+      password: NEW_PASSWORD,
+    });
+
+    // Replay with the same resetSessionToken must fail
+    await assert.rejects(
+      () => completePasswordResetWithOtp({ resetSessionToken: verified.resetSessionToken, password: 'Another-Password-789' }),
+      (err: unknown) => err instanceof AppError && err.code === 'INVALID_RESET_TOKEN',
+    );
+
+    // Replay with the same OTP must fail
+    await assert.rejects(
+      () => verifyPasswordResetOtp(email, secondOtp),
+      (err: unknown) => err instanceof AppError && err.code === 'INVALID_OR_EXPIRED_OTP',
+    );
+  });
+
+  it('enforces 60-second resend cooldown and per-account / per-IP rate limits without account enumeration', async () => {
+    const unknownEmail = `nonexistent-${Date.now()}@test.com`;
+
+    // Unknown email returns identical response and sends 0 emails
+    const res1 = await initiatePasswordReset(unknownEmail, captureMail, { ip: '198.51.100.10' });
+    assert.equal(res1.cooldownSeconds, 60);
+    assert.equal(sentMail.length, 0);
+
+    // Immediate repeat triggers cooldown even for unknown email (prevents enumeration)
+    await assert.rejects(
+      () => initiatePasswordReset(unknownEmail, captureMail, { ip: '198.51.100.10' }),
+      (err: unknown) => err instanceof AppError && err.code === 'OTP_COOLDOWN' && err.statusCode === 429,
+    );
+
+    // Per-IP rate limit test (15 requests per IP across different emails)
+    resetPasswordOtpRateLimits();
+    for (let i = 0; i < 15; i += 1) {
+      await initiatePasswordReset(`ip-test-${i}@test.com`, captureMail, { ip: '203.0.113.5' });
+    }
+    await assert.rejects(
+      () => initiatePasswordReset('ip-test-overflow@test.com', captureMail, { ip: '203.0.113.5' }),
+      (err: unknown) => err instanceof AppError && err.code === 'RATE_LIMITED' && err.statusCode === 429,
+    );
+  });
+
+  it('handles Brevo delivery failures and quota exhaustion cleanly without leaving valid orphan OTPs', async () => {
+    const email = `otp-quota-${Date.now()}@test.com`;
+    await createUser(email);
+
+    const quotaErrorSender = async () => {
+      throw new AppError('EMAIL_QUOTA_EXCEEDED', 'Email delivery quota is temporarily exhausted.', 503);
+    };
+
+    await assert.rejects(
+      () => initiatePasswordReset(email, quotaErrorSender),
+      (err: unknown) => err instanceof AppError && err.code === 'EMAIL_QUOTA_EXCEEDED' && err.statusCode === 503,
+    );
+
+    const activeOtps = await PasswordResetOtpModel.countDocuments({
+      email,
+      usedAt: null,
+      invalidatedAt: null,
+    }).exec();
+    assert.equal(activeOtps, 0, 'failed delivery must not leave an active OTP');
+
+    // User can immediately retry once delivery recovers (cooldown was rolled back)
+    const retryRes = await initiatePasswordReset(email, captureMail);
+    assert.equal(retryRes.cooldownSeconds, 60);
+    assert.equal(sentMail.length, 1);
+  });
+
+  it('serves HTTP /forgot-password, /verify-reset-otp, and /reset-password with generic anti-enumeration responses', async () => {
+    const server: Server = app.listen(0);
+    try {
+      const { port } = server.address() as AddressInfo;
+      const base = `http://127.0.0.1:${port}/api/v1/auth`;
+
+      const forgotRes = await fetch(`${base}/forgot-password`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ email: `http-unknown-${Date.now()}@test.com` }),
+      });
+      assert.equal(forgotRes.status, 200);
+      const forgotBody = (await forgotRes.json()) as { success: boolean; data: { message: string; cooldownSeconds: number } };
+      assert.equal(forgotBody.success, true);
+      assert.equal(forgotBody.data.cooldownSeconds, 60);
+
+      const badVerifyRes = await fetch(`${base}/verify-reset-otp`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ email: 'nobody@test.com', otp: '123456' }),
+      });
+      assert.equal(badVerifyRes.status, 400);
+    } finally {
+      server.close();
+    }
   });
 });

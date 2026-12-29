@@ -1,128 +1,118 @@
-import { useState } from 'react';
-import { CheckCircle2, Sliders, BellRing } from 'lucide-react';
+import { useMemo, useState } from 'react';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { CheckCircle2, BellRing } from 'lucide-react';
+import { hospitalApi } from '../../services/hospitalApi';
 
 export const HospitalSettingsPage = () => {
+  const qc = useQueryClient();
   const [saved, setSaved] = useState(false);
 
-  const [settings, setSettings] = useState({
-    audioAlerts: true,
-    autoAcceptTriage: false,
-    traumaPreAlertNotification: true,
-    capacityThreshold: 90,
+  const settingsQuery = useQuery({
+    queryKey: ['hospital', 'settings'],
+    queryFn: hospitalApi.getSettings,
   });
 
-  const handleSave = (e: React.FormEvent) => {
-    e.preventDefault();
-    setSaved(true);
-    setTimeout(() => setSaved(false), 3000);
-  };
+  const serverSettings = useMemo(() => {
+    const d = settingsQuery.data;
+    return {
+      audioAlerts: Boolean(d?.audioAlerts ?? true),
+      traumaPreAlertNotification: Boolean(d?.traumaPreAlertNotification ?? true),
+      autoAcknowledgeNotification: Boolean(d?.autoAcknowledgeNotification ?? false),
+      capacityThresholdPercent: Number(d?.capacityThresholdPercent ?? 90),
+      escalationMinutes: Number(d?.escalationMinutes ?? 5),
+      language: (d?.language === 'hi' ? 'hi' : 'en') as 'en' | 'hi',
+      highContrast: Boolean(d?.highContrast ?? false),
+      theme: (d?.theme === 'light' ? 'light' : 'dark') as 'dark' | 'light',
+      emergencyEntranceLabel: String(d?.emergencyEntranceLabel ?? ''),
+    };
+  }, [settingsQuery.data]);
+
+  const [draft, setDraft] = useState<Partial<typeof serverSettings>>({});
+  const settings = { ...serverSettings, ...draft };
+  const setSettings = (next: typeof serverSettings) => setDraft(next);
+
+  const saveMutation = useMutation({
+    mutationFn: () => hospitalApi.updateSettings(settings),
+    onSuccess: async () => {
+      setDraft({});
+      setSaved(true);
+      setTimeout(() => setSaved(false), 3000);
+      await qc.invalidateQueries({ queryKey: ['hospital', 'settings'] });
+    },
+  });
 
   return (
     <div className="mx-auto w-full max-w-4xl p-4 sm:p-6 lg:p-8 space-y-6 font-sans">
       <div>
-        <h1 className="text-2xl font-bold tracking-tight text-zinc-100">Hospital Facility & Operational Settings</h1>
-        <p className="text-xs text-zinc-400 mt-1">Configure direct intake protocol, pre-arrival emergency alert sounds, and bed thresholds</p>
+        <h1 className="text-2xl font-bold tracking-tight text-zinc-100">Hospital Command Centre Settings</h1>
+        <p className="text-xs text-zinc-400 mt-1">Configure pre-arrival emergency alerts, entrance instructions, and bed capacity warning thresholds</p>
       </div>
 
       {saved && (
-        <div className="rounded-2xl border border-emerald-500/30 bg-emerald-500/10 backdrop-blur-xl p-4 flex items-center gap-3 text-xs text-emerald-300 font-mono shadow-lg shadow-emerald-950/20">
+        <div className="rounded-2xl border border-emerald-500/30 bg-emerald-500/10 backdrop-blur-xl p-4 flex items-center gap-3 text-xs text-emerald-300 font-mono">
           <CheckCircle2 className="h-4 w-4 text-emerald-400 shrink-0" />
-          <span>Facility configuration parameters updated successfully.</span>
+          <span>Hospital settings persisted to server.</span>
         </div>
       )}
 
-      <form onSubmit={handleSave} className="space-y-6">
-        <div className="rounded-2xl border border-white/10 bg-white/[0.03] backdrop-blur-xl p-6 sm:p-8 shadow-xl space-y-6">
-          <div className="flex items-center gap-2 border-b border-white/5 pb-4">
+      <form
+        onSubmit={(e) => {
+          e.preventDefault();
+          saveMutation.mutate();
+        }}
+        className="space-y-6"
+      >
+        <div className="rounded-2xl border border-white/10 bg-white/[0.03] backdrop-blur-xl p-6 space-y-4">
+          <div className="flex items-center gap-2 border-b border-white/5 pb-3">
             <BellRing className="w-4 h-4 text-rose-400" />
-            <h2 className="text-base font-semibold text-zinc-100 tracking-tight">Emergency Intake Protocol</h2>
+            <h2 className="text-base font-semibold text-zinc-100">Emergency Alerts & Entrance</h2>
           </div>
 
-          <div className="space-y-3">
-            <label className="p-4 rounded-xl border border-white/5 bg-white/[0.02] hover:border-white/15 transition-all flex items-start gap-3.5 cursor-pointer group">
-              <input
-                type="checkbox"
-                checked={settings.audioAlerts}
-                onChange={(e) => setSettings({ ...settings, audioAlerts: e.target.checked })}
-                className="mt-0.5 rounded accent-rose-500 w-4 h-4"
-              />
-              <div>
-                <p className="text-xs font-semibold text-zinc-200 group-hover:text-rose-300 transition-colors">
-                  Audible Sirens on High-Acuity Incoming Ambulances
-                </p>
-                <p className="text-[11px] text-zinc-400 mt-1 leading-relaxed">
-                  Plays an audio alert tone on the clinical coordination dashboard when an ambulance enters the 5-kilometer trauma radius.
-                </p>
-              </div>
-            </label>
+          <label className="flex items-center gap-3 text-xs text-zinc-200 cursor-pointer">
+            <input type="checkbox" checked={settings.audioAlerts} onChange={(e) => setSettings({ ...settings, audioAlerts: e.target.checked })} className="h-4 w-4 accent-rose-600" />
+            Play audio alert for incoming emergencies
+          </label>
+          <label className="flex items-center gap-3 text-xs text-zinc-200 cursor-pointer">
+            <input type="checkbox" checked={settings.traumaPreAlertNotification} onChange={(e) => setSettings({ ...settings, traumaPreAlertNotification: e.target.checked })} className="h-4 w-4 accent-rose-600" />
+            Prioritize trauma & critical pre-arrival notifications
+          </label>
+          <label className="flex items-center gap-3 text-xs text-zinc-200 cursor-pointer">
+            <input type="checkbox" checked={settings.autoAcknowledgeNotification} onChange={(e) => setSettings({ ...settings, autoAcknowledgeNotification: e.target.checked })} className="h-4 w-4 accent-rose-600" />
+            Auto-acknowledge receipt of notification delivery (does not perform clinical triage)
+          </label>
 
-            <label className="p-4 rounded-xl border border-white/5 bg-white/[0.02] hover:border-white/15 transition-all flex items-start gap-3.5 cursor-pointer group">
+          <div className="grid gap-4 sm:grid-cols-2 pt-2">
+            <label className="text-xs text-zinc-300 space-y-1.5">
+              <span>Emergency Entrance Label</span>
               <input
-                type="checkbox"
-                checked={settings.traumaPreAlertNotification}
-                onChange={(e) => setSettings({ ...settings, traumaPreAlertNotification: e.target.checked })}
-                className="mt-0.5 rounded accent-rose-500 w-4 h-4"
+                type="text"
+                placeholder="e.g., Gate 2 — Trauma & Emergency Bay"
+                value={settings.emergencyEntranceLabel}
+                onChange={(e) => setSettings({ ...settings, emergencyEntranceLabel: e.target.value })}
+                className="input-dark h-11 w-full px-3 text-sm"
               />
-              <div>
-                <p className="text-xs font-semibold text-zinc-200 group-hover:text-rose-300 transition-colors">
-                  SMS Pre-Alerts to On-Call Chief Medical Officer
-                </p>
-                <p className="text-[11px] text-zinc-400 mt-1 leading-relaxed">
-                  Sends automated SMS summaries for cardiac arrest, severe trauma, and stroke requests.
-                </p>
-              </div>
             </label>
-
-            <label className="p-4 rounded-xl border border-white/5 bg-white/[0.02] hover:border-white/15 transition-all flex items-start gap-3.5 cursor-pointer group">
+            <label className="text-xs text-zinc-300 space-y-1.5">
+              <span>Capacity Warning Threshold (%)</span>
               <input
-                type="checkbox"
-                checked={settings.autoAcceptTriage}
-                onChange={(e) => setSettings({ ...settings, autoAcceptTriage: e.target.checked })}
-                className="mt-0.5 rounded accent-rose-500 w-4 h-4"
+                type="number"
+                min={10}
+                max={100}
+                value={settings.capacityThresholdPercent}
+                onChange={(e) => setSettings({ ...settings, capacityThresholdPercent: Number(e.target.value) })}
+                className="input-dark h-11 w-full px-3 text-sm"
               />
-              <div>
-                <p className="text-xs font-semibold text-zinc-200 group-hover:text-rose-300 transition-colors">
-                  Direct Fast-Track Intake for Level 1 Trauma Cases When Capacity &gt; 20%
-                </p>
-                <p className="text-[11px] text-zinc-400 mt-1 leading-relaxed">
-                  Directly transitions incoming life-threat cases to PREPARING stage for priority trauma arrival.
-                </p>
-              </div>
             </label>
-          </div>
-
-          <div className="pt-4 border-t border-white/5 space-y-3">
-            <div className="flex items-center justify-between">
-              <div className="flex items-center gap-2">
-                <Sliders className="w-4 h-4 text-rose-400" />
-                <span className="text-xs font-mono uppercase tracking-wider text-zinc-400">Bed Saturation Alert Threshold</span>
-              </div>
-              <span className="text-xs font-mono font-semibold text-rose-300 bg-rose-500/10 border border-rose-500/20 px-2.5 py-0.5 rounded-lg">
-                {settings.capacityThreshold}% Occupancy
-              </span>
-            </div>
-            <input
-              type="range"
-              min={50}
-              max={100}
-              value={settings.capacityThreshold}
-              onChange={(e) => setSettings({ ...settings, capacityThreshold: Number(e.target.value) })}
-              className="w-full accent-rose-500"
-            />
-            <p className="text-[11px] text-zinc-400">
-              Triggers automatic surge diversion warnings to the city dispatch center when occupancy exceeds this threshold.
-            </p>
           </div>
         </div>
 
-        <div className="flex justify-end">
-          <button
-            type="submit"
-            className="px-6 py-2.5 rounded-xl text-xs font-semibold text-white bg-gradient-to-r from-rose-600 to-rose-500 shadow-lg shadow-rose-950/50 hover:from-rose-500 hover:to-rose-400 transition-all"
-          >
-            Save Facility Configuration
-          </button>
-        </div>
+        <button
+          type="submit"
+          disabled={saveMutation.isPending}
+          className="min-h-[48px] px-6 rounded-xl bg-rose-600 hover:bg-rose-700 text-white text-sm font-semibold disabled:opacity-50"
+        >
+          {saveMutation.isPending ? 'Saving…' : 'Save Settings'}
+        </button>
       </form>
     </div>
   );

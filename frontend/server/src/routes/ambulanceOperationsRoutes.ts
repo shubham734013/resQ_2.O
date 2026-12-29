@@ -4,34 +4,23 @@ import { authorizeRole } from '../middlewares/authorizeRole.js';
 import { validateBody } from '../middlewares/validate.js';
 import { z } from 'zod';
 import {
- providerProfileUpdateSchema,ambulanceCreateSchema,ambulanceUpdateSchema,ambulanceStatusSchema,driverCreateSchema,driverUpdateSchema,assignmentSchema,requestAssignSchema,driverStatusSchema,driverDutyToggleSchema,ambulanceLocationUpdateSchema,
- providerAmbulanceQuerySchema,providerDriverQuerySchema,providerRequestQuerySchema,providerTripQuerySchema,driverRequestQuerySchema,driverTripQuerySchema,
+  driverUpdateSchema, driverStatusSchema, driverDutyToggleSchema, ambulanceLocationUpdateSchema,
+  driverRequestQuerySchema, driverTripQuerySchema,
 } from '../schemas/ambulance.js';
 import * as c from '../controllers/ambulanceOperationsController.js';
 import * as dispatch from '../controllers/dispatchController.js';
+import * as dops from '../controllers/driverOperationsController.js';
+import {
+  driverBreakSchema,
+  vehicleReadinessSchema,
+  submitVehicleInspectionSchema,
+  reportDriverIncidentSchema,
+  submitDriverDocumentSchema,
+  createAmbulanceLogSchema,
+  tripExceptionSchema,
+} from '../schemas/driverOperations.js';
 
 const validateQuery=(schema:z.ZodType)=>(req:Request,res:Response,next:NextFunction):void=>{const result=schema.safeParse(req.query);if(!result.success){next(result.error);return;}res.locals.validatedQuery=result.data;next();};
-
-const provider=Router();
-provider.use(authenticate,authorizeRole('AMBULANCE_PROVIDER'));
-provider.get('/profile',c.providerProfile);
-provider.patch('/profile',validateBody(providerProfileUpdateSchema),c.providerProfileUpdate);
-provider.get('/ambulances',validateQuery(providerAmbulanceQuerySchema),c.providerAmbulances);
-provider.get('/ambulances/:id',c.providerAmbulance);
-provider.post('/ambulances',validateBody(ambulanceCreateSchema),c.providerAmbulanceCreate);
-provider.patch('/ambulances/:id',validateBody(ambulanceUpdateSchema),c.providerAmbulanceUpdate);
-provider.patch('/ambulances/:id/status',validateBody(ambulanceStatusSchema),c.providerAmbulanceStatus);
-provider.get('/drivers',validateQuery(providerDriverQuerySchema),c.providerDrivers);
-provider.get('/drivers/:id',c.providerDriver);
-provider.post('/drivers',validateBody(driverCreateSchema),c.providerDriverCreate);
-provider.patch('/drivers/:id',validateBody(driverUpdateSchema),c.providerDriverUpdate);
-provider.patch('/ambulances/:ambulanceId/assign-driver',validateBody(assignmentSchema),c.assignDriver);
-provider.patch('/ambulances/:ambulanceId/unassign-driver',c.unassignDriver);
-provider.get('/requests',validateQuery(providerRequestQuerySchema),c.providerRequests);
-provider.get('/requests/:id',c.providerRequest);
-provider.post('/requests/:id/assign',validateBody(requestAssignSchema),c.assignRequest);
-provider.get('/trips',validateQuery(providerTripQuerySchema),c.providerTrips);
-provider.get('/trips/:id',c.providerTrip);
 
 const driver=Router();
 driver.use(authenticate,authorizeRole('AMBULANCE_DRIVER'));
@@ -53,11 +42,37 @@ driver.post('/requests/:id/accept',c.driverAccept);
 driver.post('/requests/:id/reject',c.driverReject);
 driver.get('/trips',validateQuery(driverTripQuerySchema),c.driverTrips);
 driver.get('/trips/:id',c.driverTrip);
-driver.post('/trips/:id/arrived-pickup',c.arrivedPickup);
-driver.post('/trips/:id/patient-picked-up',c.patientPickedUp);
-driver.post('/trips/:id/arrived-hospital',c.arrivedHospital);
-driver.post('/trips/:id/complete',c.completeTrip);
-driver.post('/trips/:id/cancel',c.cancelTrip);
+const tripPickupBodySchema = z.object({
+  otp: z.string().trim().max(12).optional(),
+  overrideReason: z.string().trim().max(300).optional(),
+}).strict().optional();
 
-export const ambulanceProviderRouter=provider;
+const tripCompleteBodySchema = z.object({
+  postTripTurnover: z.boolean().optional(),
+  idempotencyKey: z.string().trim().max(100).optional(),
+}).strict().optional();
+
+driver.post('/trips/:id/arrived-pickup',c.arrivedPickup);
+driver.post('/trips/:id/patient-picked-up',validateBody(tripPickupBodySchema),c.patientPickedUp);
+driver.post('/trips/:id/arrived-hospital',c.arrivedHospital);
+driver.post('/trips/:id/complete',validateBody(tripCompleteBodySchema),c.completeTrip);
+driver.post('/trips/:id/cancel',c.cancelTrip);
+driver.post('/trips/:id/exception', validateBody(tripExceptionSchema), dops.tripException);
+
+// Advanced driver duty, readiness, inspection, SOS, documents, ambulance logs & analytics
+driver.post('/break', validateBody(driverBreakSchema), dops.toggleBreak);
+driver.post('/readiness', validateBody(vehicleReadinessSchema), dops.updateReadiness);
+driver.get('/shifts', dops.listShifts);
+driver.get('/inspections', dops.listInspections);
+driver.post('/inspections', validateBody(submitVehicleInspectionSchema), dops.submitInspection);
+driver.get('/incidents', dops.listIncidents);
+driver.post('/incidents', validateBody(reportDriverIncidentSchema), dops.reportIncident);
+driver.get('/documents', dops.listDocuments);
+driver.post('/documents', validateBody(submitDriverDocumentSchema), dops.submitDocument);
+driver.get('/ambulance', dops.getAmbulanceOverview);
+driver.post('/ambulance/logs', validateBody(createAmbulanceLogSchema), dops.createAmbulanceLog);
+driver.get('/analytics', dops.getAnalytics);
+driver.get('/settings', dops.getDriverSettings);
+driver.patch('/settings', dops.updateDriverSettings);
+
 export const ambulanceDriverRouter=driver;
